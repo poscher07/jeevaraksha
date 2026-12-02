@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: jeevaraksha-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production

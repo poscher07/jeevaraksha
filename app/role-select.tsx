@@ -17,8 +17,14 @@ export default function RoleSelectScreen() {
   const router = useRouter()
   const [name, setName] = useState('')
   const [selectedRole, setSelectedRole] = useState<'line-man' | 'power-house' | null>(null)
-  const { localCode, setLocalCode, setName: storeSetName, setRole, validateLocalCode } =
-    useGridStore()
+  const {
+    localCode,
+    setLocalCode,
+    setName: storeSetName,
+    setRole,
+    joinStation,
+    validateLocalCode,
+  } = useGridStore()
 
   const handleNameChange = (text: string) => {
     setName(text)
@@ -41,6 +47,10 @@ export default function RoleSelectScreen() {
     }
     if (!selectedRole) {
       Alert.alert('Role required', 'Please select your role.')
+      return
+    }
+    if (!joinStation()) {
+      Alert.alert('Unable to join station', 'Check the local code and try again.')
       return
     }
 

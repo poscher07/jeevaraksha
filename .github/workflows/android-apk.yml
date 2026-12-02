@@ -1,4 +1,4 @@
-name: Android APK
+name: Standalone Android APK
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Validate and build debug APK
+    name: Validate and build standalone APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -36,6 +36,14 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Test backend
+        working-directory: backend
+        run: npm test
+
       - name: Typecheck
         run: npx tsc --noEmit
 
@@ -45,14 +53,25 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build debug APK
+      - name: Build standalone release APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify the JavaScript bundle is packaged
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+
+          apk_path = "android/app/build/outputs/apk/release/app-release.apk"
+          with ZipFile(apk_path) as apk:
+              if "assets/index.android.bundle" not in apk.namelist():
+                  raise SystemExit("APK does not contain assets/index.android.bundle")
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: jeevaraksha-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: jeevaraksha-standalone-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,6 @@
 import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
-import type { AuditRecord } from '../store/useGridStore'
+import type { StationRecord } from '../store/useGridStore'
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => {
@@ -15,7 +15,7 @@ const escapeHtml = (value: string) =>
   })
 
 export const generatePdfReport = async (
-  records: AuditRecord[],
+  records: StationRecord[],
   localCode: string,
   operatorName: string
 ) => {
@@ -25,13 +25,14 @@ export const generatePdfReport = async (
           (record) => `
             <tr>
               <td>${escapeHtml(record.linemanName)}</td>
-              <td>${escapeHtml(record.lineNumber)}</td>
+              <td>${escapeHtml(record.feederLine)}</td>
               <td>${escapeHtml(record.issueMessage)}</td>
-              <td>${escapeHtml(new Date(record.requestTimestamp).toLocaleString())}</td>
+              <td>${escapeHtml(record.status)}</td>
+              <td>${escapeHtml(new Date(record.requestedAt).toLocaleString())}</td>
             </tr>`
         )
         .join('')
-    : '<tr><td colspan="4">No safety records available.</td></tr>'
+    : '<tr><td colspan="5">No safety records available.</td></tr>'
 
   const html = `
     <html>
@@ -45,8 +46,9 @@ export const generatePdfReport = async (
           <thead>
             <tr style="background-color: #1e293b; color: #FFFFFF;">
               <th style="padding: 8px; text-align: left;">Lineman</th>
-              <th style="padding: 8px; text-align: left;">Line</th>
+              <th style="padding: 8px; text-align: left;">Feeder</th>
               <th style="padding: 8px; text-align: left;">Issue</th>
+              <th style="padding: 8px; text-align: left;">Status</th>
               <th style="padding: 8px; text-align: left;">Request Time</th>
             </tr>
           </thead>

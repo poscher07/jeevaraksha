@@ -1,53 +1,59 @@
 import React, { useState } from 'react'
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  Image,
-  StyleSheet,
   Alert,
   ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useGridStore } from '../store/useGridStore'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
-
-interface IncomingRequest {
-  id: string
-  linemanName: string
-  lineNumber: string
-  faultMessage: string
-  timestamp: string
-  photoUri?: string
-}
+import { useGridStore } from '../store/useGridStore'
 
 export default function PowerHouseDashboard() {
   const router = useRouter()
-  const { name, localCode } = useGridStore()
-  const [incomingRequests] = useState<IncomingRequest[]>([
-    {
-      id: '1',
-      linemanName: 'Ramesh Kumar',
-      lineNumber: 'F12',
-      faultMessage: 'Tree fallen on F12',
-      timestamp: '2026-12-02T23:37:57.916Z',
-    },
-    {
-      id: '2',
-      linemanName: 'Suresh Patel',
-      lineNumber: 'F15',
-      faultMessage: 'Transformer overheating',
-      timestamp: '2026-12-02T22:37:57.916Z',
-    },
-  ])
-  const [cameraVisible, setCameraVisible] = useState(false)
-  const [sendCardData, setSendCardData] = useState<ConfirmationCardData | null>(null)
+  const {
+    name,
+    localCode,
+    records,
+    isConnected,
+    connectionError,
+    confirmDisconnect,
+    reenergizeLine,
+  } = useGridStore()
+  const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
 
-  const handleSendCard = (data: ConfirmationCardData) => {
-    setSendCardData(data)
-    Alert.alert('Sent', 'Confirmation sent to Lineman')
-    setCameraVisible(false)
+  const handleDisconnectSend = (data: ConfirmationCardData) => {
+    if (!cameraRequestId) return
+
+    confirmDisconnect(
+      cameraRequestId,
+      {
+        photoBase64: data.photoBase64,
+        taggedMessage: data.message,
+        timestamp: data.timestamp,
+      },
+      name
+    )
+    setCameraRequestId(null)
+    Alert.alert(
+      'Disconnect proof saved',
+      isConnected
+        ? 'The lineman has been notified.'
+        : 'Proof is saved locally and will sync after reconnecting.'
+    )
+  }
+
+  const handleReenergize = (requestId: string) => {
+    reenergizeLine(requestId)
+    Alert.alert(
+      'Status updated',
+      isConnected
+        ? 'The station record is marked re-energized.'
+        : 'The update is saved locally and will sync after reconnecting.'
+    )
   }
 
   return (
@@ -56,58 +62,64 @@ export default function PowerHouseDashboard() {
         <Text style={styles.title}>Jeeva Raksha</Text>
         <Text style={styles.subheader}>Power House Holder - {name}</Text>
         <Text style={styles.code}>Local Code: {localCode}</Text>
+        <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
+          {isConnected ? 'Connected to station' : 'Offline - local updates enabled'}
+        </Text>
+        {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Incoming Alerts Feed</Text>
-        {incomingRequests.length === 0 ? (
-          <Text style={styles.emptyText}>No active requests</Text>
+        <Text style={styles.sectionTitle}>Station requests</Text>
+        {records.length === 0 ? (
+          <Text style={styles.emptyText}>No requests have been received.</Text>
         ) : (
-          incomingRequests.map((item) => (
-            <View key={item.id} style={styles.requestCard}>
-              <View style={styles.infoRow}>
-                <Text style={styles.label}>Lineman:</Text>
-                <Text style={styles.value}>{item.linemanName}</Text>
-              </View>
-              <View style={styles.infoRow}>
-                <Text style={styles.label}>Line:</Text>
-                <Text style={styles.value}>{item.lineNumber}</Text>
-              </View>
-              <View style={styles.infoRow}>
-                <Text style={styles.label}>Fault:</Text>
-                <Text style={styles.value}>{item.faultMessage}</Text>
-              </View>
-              <View style={styles.infoRow}>
-                <Text style={styles.label}>When:</Text>
-                <Text style={styles.value}>
-                  {new Date(item.timestamp).toLocaleTimeString()}
+          records.map((record) => (
+            <View key={record.id} style={styles.requestCard}>
+              <Text style={styles.recordTitle}>
+                {record.feederLine} · {record.status.replaceAll('_', ' ')}
+              </Text>
+              <Text style={styles.value}>Lineman: {record.linemanName}</Text>
+              <Text style={styles.value}>Fault: {record.issueMessage}</Text>
+              <Text style={styles.meta}>
+                Requested {new Date(record.requestedAt).toLocaleString()}
+              </Text>
+              {record.disconnectProof && (
+                <Text style={styles.meta}>
+                  Disconnect proof: {record.disconnectProof.taggedMessage}
                 </Text>
-              </View>
-              {item.photoUri && (
-                <Image source={{ uri: item.photoUri }} style={styles.thumb} />
               )}
-              <TouchableOpacity
-                style={styles.confirmBtn}
-                onPress={() => setCameraVisible(true)}
-              >
-                <Text style={styles.confirmBtnText}>Confirm breaker is OFF</Text>
-              </TouchableOpacity>
+              {record.completionProof && (
+                <Text style={styles.meta}>
+                  Completion: {record.completionProof.taggedMessage}
+                </Text>
+              )}
+              {record.status === 'REQUESTED' && (
+                <TouchableOpacity
+                  style={styles.confirmButton}
+                  onPress={() => setCameraRequestId(record.id)}
+                >
+                  <Text style={styles.confirmButtonText}>
+                    Capture breaker OFF proof
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {record.status === 'WORK_COMPLETED' && (
+                <TouchableOpacity
+                  style={styles.reenergizeButton}
+                  onPress={() => handleReenergize(record.id)}
+                >
+                  <Text style={styles.reenergizeButtonText}>
+                    Mark line re-energized
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ))
         )}
       </View>
 
-      {cameraVisible && <CameraTagSendCard onSend={handleSendCard} />}
-
-      {sendCardData && (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Power House Confirmation</Text>
-          <Text style={styles.confirmInfo}>
-            Confirmation tagged: {sendCardData.message} at{' '}
-            {new Date(sendCardData.timestamp).toLocaleTimeString()}
-          </Text>
-          <Text style={styles.confirmInfo}>RE-ENERGIZE LINE &amp; CLOSE</Text>
-        </View>
+      {cameraRequestId && (
+        <CameraTagSendCard onSend={handleDisconnectSend} />
       )}
 
       <TouchableOpacity
@@ -127,42 +139,48 @@ const styles = StyleSheet.create({
   title: { fontSize: 28, color: '#F59E0B', fontWeight: 'bold' },
   subheader: { fontSize: 16, color: '#FFFFFF', marginTop: 4 },
   code: { color: '#94A3B8', fontSize: 14, marginTop: 2 },
+  connection: { fontSize: 13, marginTop: 10, textAlign: 'center' },
+  online: { color: '#34D399' },
+  offline: { color: '#FBBF24' },
+  connectionError: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    marginTop: 6,
+    textAlign: 'center',
+  },
   card: {
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: 20,
+    padding: 18,
     borderRadius: 8,
     marginBottom: 16,
   },
-  sectionTitle: { fontSize: 18, color: '#F59E0B', marginBottom: 12 },
-  emptyText: {
-    color: '#64748B',
-    fontSize: 14,
-    textAlign: 'center',
-    marginVertical: 20,
-  },
+  sectionTitle: { fontSize: 18, color: '#F59E0B', marginBottom: 14 },
+  emptyText: { color: '#94A3B8', textAlign: 'center', paddingVertical: 12 },
   requestCard: {
     backgroundColor: '#1e293b',
-    padding: 16,
+    padding: 14,
     borderRadius: 8,
     marginBottom: 12,
   },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  label: { color: '#94A3B8', fontSize: 12 },
-  value: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
-  thumb: { width: 50, height: 50, borderRadius: 6, marginTop: 4 },
-  confirmBtn: {
+  recordTitle: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
+  value: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
+  meta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
+  confirmButton: {
     backgroundColor: '#F59E0B',
-    padding: 10,
-    borderRadius: 4,
-    marginTop: 8,
+    padding: 12,
+    borderRadius: 7,
     alignItems: 'center',
+    marginTop: 10,
   },
-  confirmBtnText: { color: '#111827', fontSize: 12, fontWeight: '600' },
-  confirmInfo: { color: '#CCCCCC', fontSize: 14, marginBottom: 4 },
+  confirmButtonText: { color: '#111827', fontSize: 14, fontWeight: '600' },
+  reenergizeButton: {
+    backgroundColor: '#10B981',
+    padding: 12,
+    borderRadius: 7,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  reenergizeButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
   recordsButton: { padding: 14, alignItems: 'center' },
   recordsButtonText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
 })

@@ -13,6 +13,7 @@ import { useGridStore } from '../store/useGridStore'
 
 export interface ConfirmationCardData {
   photoUri: string
+  photoBase64: string
   message: string
   timestamp: string
   role: 'line-man' | 'power-house' | null
@@ -26,6 +27,7 @@ export default function CameraTagSendCard({
 }) {
   const { name, role } = useGridStore()
   const [image, setImage] = useState<string | null>(null)
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null)
   const [message, setMessage] = useState<string>('')
   const [quickTags, setQuickTags] = useState<string[]>([])
   const quickTagOptions = [
@@ -43,9 +45,13 @@ export default function CameraTagSendCard({
         return
       }
 
-      const result = await ImagePicker.launchCameraAsync({ quality: 0.7 })
+      const result = await ImagePicker.launchCameraAsync({
+        quality: 0.6,
+        base64: true,
+      })
       if (!result.canceled && result.assets[0]) {
         setImage(result.assets[0].uri)
+        setPhotoBase64(result.assets[0].base64 ?? null)
       }
     } catch (error) {
       Alert.alert(
@@ -60,12 +66,13 @@ export default function CameraTagSendCard({
       Alert.alert('Message required', 'Please enter a tagged message')
       return
     }
-    if (!image) {
-      Alert.alert('Image required', 'Please capture a photo first')
+    if (!image || !photoBase64) {
+      Alert.alert('Image required', 'Please capture a photo before sending.')
       return
     }
     const data: ConfirmationCardData = {
       photoUri: image,
+      photoBase64,
       message: message.trim(),
       timestamp: new Date().toISOString(),
       role: role,

@@ -48,12 +48,24 @@ export default function RecordsScreen() {
       ) : (
         records.map((record) => (
           <View key={record.id} style={styles.card}>
-            <Text style={styles.recordTitle}>{record.lineNumber}</Text>
+            <Text style={styles.recordTitle}>
+              {record.feederLine} · {record.status.replaceAll('_', ' ')}
+            </Text>
             <Text style={styles.body}>{record.issueMessage}</Text>
             <Text style={styles.meta}>Lineman: {record.linemanName}</Text>
             <Text style={styles.meta}>
-              {new Date(record.requestTimestamp).toLocaleString()}
+              {new Date(record.requestedAt).toLocaleString()}
             </Text>
+            {record.disconnectProof && (
+              <Text style={styles.meta}>
+                Disconnect proof: {record.disconnectProof.taggedMessage}
+              </Text>
+            )}
+            {record.completionProof && (
+              <Text style={styles.meta}>
+                Completion proof: {record.completionProof.taggedMessage}
+              </Text>
+            )}
           </View>
         ))
       )}
