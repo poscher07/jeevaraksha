@@ -1,0 +1,28 @@
+# JeevaRaksha Project Clinerules
+# Safety-critical Android app for Indian electrical linemen and power house operators
+
+# 1. No ripple animations on login screens
+# - Absolutely no ripple, pulse, or bounce animations on any login-related UI components
+# - Use pressable/withoutFeedback or disable ripple explicitly
+
+# 2. Numeric-only local codes (0-9 only)
+# - Local code input must accept digits 0-9 only
+# - Validation: text.replace(/[^0-9]/g, '') - no alphabets allowed
+# - Example valid: 577201, 023847
+# - Example invalid: Ramesh, 577201A, abc123
+
+# 3. Mandatory Name field
+# - Name input is required before navigation allowed
+# - Must validate that name field is not empty before proceeding
+# - Store name in Zustand store with proper trimming
+
+# 4. Live camera capture on both dashboards
+# - Line Man dashboard must have live camera capture functionality
+# - Power House Holder dashboard must have live camera capture functionality
+# - No static placeholder screens - camera must be accessible
+
+# 5. Git push every completed phase
+# - After each screen/screen group is completed, commit and push to GitHub
+# - Branch: main
+# - Remote: https://github.com/poscher07/jeevaraksha.git
+# - Do not overwrite app files when pulling README.md
