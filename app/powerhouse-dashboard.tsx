@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,6 +33,7 @@ export default function PowerHouseDashboard() {
       cameraRequestId,
       {
         photoBase64: data.photoBase64,
+        photoUri: data.photoUri,
         taggedMessage: data.message,
         timestamp: data.timestamp,
       },
@@ -89,9 +91,30 @@ export default function PowerHouseDashboard() {
                 </Text>
               )}
               {record.completionProof && (
-                <Text style={styles.meta}>
-                  Completion: {record.completionProof.taggedMessage}
-                </Text>
+                <View style={styles.proofSection}>
+                  <Text style={styles.proofTitle}>
+                    Lineman Completion Camera Photo
+                  </Text>
+                  <Text style={styles.value}>Lineman: {record.linemanName}</Text>
+                  {(record.completionProof.photoBase64 ||
+                    record.completionProof.photoUri) && (
+                    <Image
+                      source={{
+                        uri:
+                          record.completionProof.photoBase64 ||
+                          record.completionProof.photoUri,
+                      }}
+                      style={styles.proofPhoto}
+                      resizeMode="cover"
+                    />
+                  )}
+                  <Text style={styles.value}>
+                    {record.completionProof.taggedMessage}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {new Date(record.completionProof.timestamp).toLocaleString()}
+                  </Text>
+                </View>
               )}
               {record.status === 'REQUESTED' && (
                 <TouchableOpacity
@@ -165,6 +188,14 @@ const styles = StyleSheet.create({
   recordTitle: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
   value: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
   meta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
+  proofSection: { marginTop: 12 },
+  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  proofPhoto: {
+    width: '100%',
+    height: 180,
+    borderRadius: 8,
+    marginTop: 8,
+  },
   confirmButton: {
     backgroundColor: '#F59E0B',
     padding: 12,

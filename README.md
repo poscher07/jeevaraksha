@@ -24,6 +24,9 @@ npm start
 ```
 
 The health endpoint is available at `http://localhost:3000/health`.
+The backend loads and saves station histories in `backend/data/records.json`;
+set `JEEVARAKSHA_RECORDS_FILE` to use another writable file path. The app also
+caches each station's records on-device under its numeric station code.
 
 ## Deploy the backend to Render
 
@@ -32,10 +35,12 @@ It creates the `jeevaraksha-api` web service from the `backend` directory.
 After deployment, set `EXPO_PUBLIC_API_URL` for the Expo build to the service's
 HTTPS URL (without a trailing slash).
 
-The current backend keeps records in process memory; a service restart loses
-them. The numeric station code is not authentication, and the service does not
-verify operator identity. Do not rely on this app/backend as an electrical
-safety interlock or authorization system.
+The Render Blueprint uses a free service, whose filesystem is ephemeral across
+deploys and may be cleared. For durable cloud history, attach a Render
+persistent disk and set `JEEVARAKSHA_RECORDS_FILE` to a file on its mount path.
+The numeric station code is not authentication, and the service does not verify
+operator identity. Do not rely on this app/backend as an electrical safety
+interlock or authorization system.
 
 ## Download a standalone Android APK
 

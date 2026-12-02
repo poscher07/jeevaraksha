@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# persisted runtime records
+/backend/data/records.json
+/backend/data/*.tmp

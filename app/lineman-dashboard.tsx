@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -59,6 +60,7 @@ export default function LineManDashboard() {
 
     confirmCompletion(cameraRequestId, {
       photoBase64: data.photoBase64,
+      photoUri: data.photoUri,
       taggedMessage: data.message,
       timestamp: data.timestamp,
     })
@@ -123,6 +125,34 @@ export default function LineManDashboard() {
               <Text style={styles.recordMeta}>
                 Requested {new Date(record.requestedAt).toLocaleString()}
               </Text>
+              {record.disconnectProof && (
+                <View style={styles.proofSection}>
+                  <Text style={styles.proofTitle}>
+                    Power House Disconnect Camera Photo
+                  </Text>
+                  {(record.disconnectProof.photoBase64 ||
+                    record.disconnectProof.photoUri) && (
+                    <Image
+                      source={{
+                        uri:
+                          record.disconnectProof.photoBase64 ||
+                          record.disconnectProof.photoUri,
+                      }}
+                      style={styles.proofPhoto}
+                      resizeMode="cover"
+                    />
+                  )}
+                  <Text style={styles.recordText}>
+                    {record.disconnectProof.taggedMessage}
+                  </Text>
+                  <Text style={styles.recordMeta}>
+                    Power House Operator: {record.disconnectProof.powerHouseOperator}
+                  </Text>
+                  <Text style={styles.recordMeta}>
+                    {new Date(record.disconnectProof.timestamp).toLocaleString()}
+                  </Text>
+                </View>
+              )}
               {record.status === 'DISCONNECTED_VERIFIED' && (
                 <TouchableOpacity
                   style={styles.primaryButton}
@@ -206,6 +236,14 @@ const styles = StyleSheet.create({
   recordTitle: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
   recordText: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
   recordMeta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
+  proofSection: { marginTop: 12 },
+  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  proofPhoto: {
+    width: '100%',
+    height: 180,
+    borderRadius: 8,
+    marginTop: 8,
+  },
   recordsButton: { padding: 14, alignItems: 'center' },
   recordsButtonText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
 })

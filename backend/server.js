@@ -1,6 +1,8 @@
 const cors = require('cors')
 const express = require('express')
+const fs = require('node:fs')
 const { createServer } = require('node:http')
+const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { Server } = require('socket.io')
 
@@ -25,21 +27,38 @@ function requireTimestamp(value, label) {
   return new Date(timestamp).toISOString()
 }
 
-function requirePhotoBase64(value) {
+function requirePhotoDataUri(value) {
   if (
     typeof value !== 'string' ||
     value.length === 0 ||
     value.length > MAX_PHOTO_BASE64_LENGTH ||
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(value) ||
-    value.length % 4 !== 0
+    !/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
   ) {
-    throw new Error('photoBase64 must be a valid base64 image smaller than 8 MB.')
+    throw new Error('photoBase64 must be a valid image data URI smaller than 8 MB.')
   }
 
   return value
 }
 
-function createJeevaServer() {
+function formatDateLabel(timestamp) {
+  return new Date(timestamp).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+function sortRecords(records) {
+  return [...records].sort(
+    (left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt)
+  )
+}
+
+function createJeevaServer({
+  recordsFilePath = process.env.JEEVARAKSHA_RECORDS_FILE ||
+    path.join(__dirname, 'data', 'records.json'),
+} = {}) {
   const app = express()
   app.use(cors({ origin: '*' }))
   app.use(express.json({ limit: '1mb' }))
@@ -55,9 +74,78 @@ function createJeevaServer() {
     },
     maxHttpBufferSize: 10 * 1024 * 1024,
   })
-  const stationRecords = new Map()
+  fs.mkdirSync(path.dirname(recordsFilePath), { recursive: true })
+  if (!fs.existsSync(recordsFilePath)) {
+    fs.writeFileSync(recordsFilePath, '{}\n', 'utf8')
+  }
 
-  const getRecords = (localCode) => stationRecords.get(localCode) || []
+  const savedRecords = JSON.parse(fs.readFileSync(recordsFilePath, 'utf8'))
+  if (
+    savedRecords === null ||
+    typeof savedRecords !== 'object' ||
+    Array.isArray(savedRecords)
+  ) {
+    throw new Error('Persisted station records must be a JSON object keyed by localCode.')
+  }
+
+  const stationRecords = new Map()
+  for (const [localCode, records] of Object.entries(savedRecords)) {
+    if (!LOCAL_CODE_PATTERN.test(localCode) || !Array.isArray(records)) {
+      throw new Error(`Invalid persisted records for station ${localCode}.`)
+    }
+
+    stationRecords.set(
+      localCode,
+      records.map((record) => {
+        if (!record || typeof record !== 'object' || Array.isArray(record)) {
+          throw new Error(`Invalid persisted record for station ${localCode}.`)
+        }
+        const requestedAt = requireTimestamp(record.requestedAt, 'requestedAt')
+        return {
+          ...record,
+          requestedAt,
+          dateLabel:
+            typeof record.dateLabel === 'string' && record.dateLabel
+              ? record.dateLabel
+              : formatDateLabel(requestedAt),
+        }
+      })
+    )
+  }
+
+  const persistStationRecords = () => {
+    const temporaryPath = `${recordsFilePath}.${process.pid}.tmp`
+    const serialized = JSON.stringify(
+      Object.fromEntries(
+        [...stationRecords.entries()].map(([localCode, records]) => [
+          localCode,
+          sortRecords(records),
+        ])
+      ),
+      null,
+      2
+    )
+    fs.writeFileSync(temporaryPath, `${serialized}\n`, 'utf8')
+    fs.renameSync(temporaryPath, recordsFilePath)
+  }
+  persistStationRecords()
+
+  const saveRecords = (localCode, records) => {
+    const previousRecords = stationRecords.get(localCode)
+    stationRecords.set(localCode, records)
+    try {
+      persistStationRecords()
+    } catch (error) {
+      if (previousRecords) {
+        stationRecords.set(localCode, previousRecords)
+      } else {
+        stationRecords.delete(localCode)
+      }
+      throw error
+    }
+  }
+
+  const getRecords = (localCode) => sortRecords(stationRecords.get(localCode) || [])
 
   const broadcastRecords = (localCode) => {
     io.to(localCode).emit('station_records', {
@@ -133,17 +221,19 @@ function createJeevaServer() {
           return
         }
 
+        const requestedAt = payload.requestedAt
+          ? requireTimestamp(payload.requestedAt, 'requestedAt')
+          : new Date().toISOString()
         const record = {
           id: requestId,
           linemanName: requireString(payload.linemanName, 'linemanName', 120),
           feederLine: requireString(payload.feederLine, 'feederLine', 80),
           issueMessage: requireString(payload.issueMessage, 'issueMessage', 1000),
-          requestedAt: payload.requestedAt
-            ? requireTimestamp(payload.requestedAt, 'requestedAt')
-            : new Date().toISOString(),
+          requestedAt,
+          dateLabel: formatDateLabel(requestedAt),
           status: 'REQUESTED',
         }
-        stationRecords.set(localCode, [record, ...getRecords(localCode)])
+        saveRecords(localCode, [record, ...getRecords(localCode)])
         broadcastRecords(localCode)
       })
     })
@@ -155,8 +245,9 @@ function createJeevaServer() {
           throw new Error('Only requested work can be marked disconnected.')
         }
 
-        record.disconnectProof = {
-          photoBase64: requirePhotoBase64(payload.photoBase64),
+        const disconnectProof = {
+          photoBase64: requirePhotoDataUri(payload.photoBase64),
+          photoUri: requireString(payload.photoUri, 'photoUri', 2048),
           taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
           timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
           powerHouseOperator: requireString(
@@ -166,7 +257,17 @@ function createJeevaServer() {
           ),
           status: 'DISCONNECTED_VERIFIED',
         }
-        record.status = 'DISCONNECTED_VERIFIED'
+        const updatedRecord = {
+          ...record,
+          disconnectProof,
+          status: 'DISCONNECTED_VERIFIED',
+        }
+        saveRecords(
+          localCode,
+          getRecords(localCode).map((item) =>
+            item.id === record.id ? updatedRecord : item
+          )
+        )
         broadcastRecords(localCode)
       })
     })
@@ -178,13 +279,24 @@ function createJeevaServer() {
           throw new Error('Work must be verified disconnected before completion.')
         }
 
-        record.completionProof = {
-          photoBase64: requirePhotoBase64(payload.photoBase64),
+        const completionProof = {
+          photoBase64: requirePhotoDataUri(payload.photoBase64),
+          photoUri: requireString(payload.photoUri, 'photoUri', 2048),
           taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
           timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
           status: 'WORK_COMPLETED',
         }
-        record.status = 'WORK_COMPLETED'
+        const updatedRecord = {
+          ...record,
+          completionProof,
+          status: 'WORK_COMPLETED',
+        }
+        saveRecords(
+          localCode,
+          getRecords(localCode).map((item) =>
+            item.id === record.id ? updatedRecord : item
+          )
+        )
         broadcastRecords(localCode)
       })
     })
@@ -196,8 +308,17 @@ function createJeevaServer() {
           throw new Error('Work must be completed before the line can be re-energized.')
         }
 
-        record.status = 'REENERGIZED'
-        record.reenergizedAt = new Date().toISOString()
+        const updatedRecord = {
+          ...record,
+          status: 'REENERGIZED',
+          reenergizedAt: new Date().toISOString(),
+        }
+        saveRecords(
+          localCode,
+          getRecords(localCode).map((item) =>
+            item.id === record.id ? updatedRecord : item
+          )
+        )
         broadcastRecords(localCode)
       })
     })

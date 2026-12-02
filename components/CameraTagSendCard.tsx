@@ -49,9 +49,14 @@ export default function CameraTagSendCard({
         quality: 0.6,
         base64: true,
       })
-      if (!result.canceled && result.assets[0]) {
-        setImage(result.assets[0].uri)
-        setPhotoBase64(result.assets[0].base64 ?? null)
+      const asset = result.canceled ? undefined : result.assets?.[0]
+      if (asset) {
+        setImage(asset.uri)
+        const base64 = asset.base64
+        const mimeType = asset.mimeType || 'image/jpeg'
+        setPhotoBase64(
+          base64 ? `data:${mimeType};base64,${base64}` : null
+        )
       }
     } catch (error) {
       Alert.alert(

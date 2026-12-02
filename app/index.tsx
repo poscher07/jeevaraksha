@@ -1,5 +1,13 @@
 import React from 'react'
-import { ImageBackground, StyleSheet, View, TouchableOpacity, Text, Dimensions } from 'react-native'
+import {
+  Dimensions,
+  Image,
+  ImageBackground,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native'
 import { useRouter } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 
@@ -27,6 +35,11 @@ export default function WelcomeScreen() {
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.content}>
+          <Image
+            source={require('../assets/jeevaraksha-logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+          />
           <Text style={styles.branding}>JEEVA RAKSHA</Text>
           <Text style={styles.subtitle}>Line & Substation Safety Handshake</Text>
           <TouchableOpacity style={styles.loginButton} onPress={handleLoginPress}>
@@ -49,6 +62,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
     maxWidth: 480,
+  },
+  logo: {
+    width: 176,
+    height: 176,
+    marginBottom: 16,
   },
   branding: {
     fontSize: Math.min(42, SCREEN_WIDTH * 0.09),

@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,7 +10,59 @@ import {
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useGridStore } from '../store/useGridStore'
+import type { SafetyProof } from '../store/useGridStore'
 import { generatePdfReport } from '../utils/generatePdfReport'
+
+function getRecordDateLabel(requestedAt: string, storedLabel: string) {
+  const recordDate = new Date(requestedAt)
+  if (Number.isNaN(recordDate.getTime())) return storedLabel
+
+  const today = new Date()
+  const recordDay = Date.UTC(
+    recordDate.getFullYear(),
+    recordDate.getMonth(),
+    recordDate.getDate()
+  )
+  const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const daysAgo = Math.round((todayDay - recordDay) / 86_400_000)
+
+  if (daysAgo === 0) return 'Today'
+  if (daysAgo === 1) return 'Yesterday'
+  return storedLabel || recordDate.toLocaleDateString()
+}
+
+function ProofDetails({
+  title,
+  proof,
+}: {
+  title: string
+  proof?: SafetyProof
+}) {
+  const photoUri = proof?.photoBase64 || proof?.photoUri
+
+  return (
+    <View style={styles.proofSection}>
+      <Text style={styles.proofTitle}>{title}</Text>
+      {proof ? (
+        <>
+          {photoUri && (
+            <Image
+              source={{ uri: photoUri }}
+              style={styles.proofPhoto}
+              resizeMode="cover"
+            />
+          )}
+          <Text style={styles.meta}>{proof.taggedMessage}</Text>
+          <Text style={styles.meta}>
+            {new Date(proof.timestamp).toLocaleString()}
+          </Text>
+        </>
+      ) : (
+        <Text style={styles.meta}>Not submitted</Text>
+      )}
+    </View>
+  )
+}
 
 export default function RecordsScreen() {
   const router = useRouter()
@@ -53,19 +106,30 @@ export default function RecordsScreen() {
             </Text>
             <Text style={styles.body}>{record.issueMessage}</Text>
             <Text style={styles.meta}>Lineman: {record.linemanName}</Text>
+            {record.disconnectProof?.powerHouseOperator && (
+              <Text style={styles.meta}>
+                Power House Operator: {record.disconnectProof.powerHouseOperator}
+              </Text>
+            )}
             <Text style={styles.meta}>
-              {new Date(record.requestedAt).toLocaleString()}
+              Date: {getRecordDateLabel(record.requestedAt, record.dateLabel)}
             </Text>
-            {record.disconnectProof && (
+            <Text style={styles.meta}>
+              Requested: {new Date(record.requestedAt).toLocaleTimeString()}
+            </Text>
+            {record.reenergizedAt && (
               <Text style={styles.meta}>
-                Disconnect proof: {record.disconnectProof.taggedMessage}
+                Re-energized: {new Date(record.reenergizedAt).toLocaleString()}
               </Text>
             )}
-            {record.completionProof && (
-              <Text style={styles.meta}>
-                Completion proof: {record.completionProof.taggedMessage}
-              </Text>
-            )}
+            <ProofDetails
+              title="Power House Disconnect Photo"
+              proof={record.disconnectProof}
+            />
+            <ProofDetails
+              title="Lineman Completion Photo"
+              proof={record.completionProof}
+            />
           </View>
         ))
       )}
@@ -106,6 +170,19 @@ const styles = StyleSheet.create({
   recordTitle: { color: '#F59E0B', fontSize: 18, fontWeight: '600' },
   body: { color: '#FFFFFF', fontSize: 15, marginTop: 8 },
   meta: { color: '#94A3B8', fontSize: 13, marginTop: 8 },
+  proofSection: {
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+    marginTop: 14,
+    paddingTop: 12,
+  },
+  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  proofPhoto: {
+    width: '100%',
+    height: 190,
+    borderRadius: 8,
+    marginTop: 8,
+  },
   exportButton: {
     backgroundColor: '#F59E0B',
     padding: 15,

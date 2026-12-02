@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { io, type Socket } from 'socket.io-client'
 import { BACKEND_URL } from '../utils/config'
@@ -10,6 +11,7 @@ export type RecordStatus =
 
 export interface SafetyProof {
   photoBase64: string
+  photoUri: string
   taggedMessage: string
   timestamp: string
   status?: 'DISCONNECTED_VERIFIED' | 'WORK_COMPLETED'
@@ -30,6 +32,7 @@ export interface StationRecord {
   feederLine: string
   issueMessage: string
   requestedAt: string
+  dateLabel: string
   status: RecordStatus
   disconnectProof?: DisconnectProof
   completionProof?: CompletionProof
@@ -45,6 +48,7 @@ interface CreateRequestInput {
 
 interface ProofInput {
   photoBase64: string
+  photoUri: string
   taggedMessage: string
   timestamp: string
 }
@@ -85,8 +89,140 @@ interface GridState {
 
 let stationSocket: Socket | null = null
 const pendingCommands: PendingCommand[] = []
+const recordCacheWrites = new Map<string, Promise<void>>()
 
 const isNumericLocalCode = (code: string) => /^\d+$/.test(code)
+const getRecordCacheKey = (localCode: string) =>
+  `@jeevaraksha_records_${localCode}`
+
+const formatDateLabel = (timestamp: string) =>
+  new Date(timestamp).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+
+const statusRank: Record<RecordStatus, number> = {
+  REQUESTED: 0,
+  DISCONNECTED_VERIFIED: 1,
+  WORK_COMPLETED: 2,
+  REENERGIZED: 3,
+}
+
+const isRecordStatus = (value: unknown): value is RecordStatus =>
+  typeof value === 'string' &&
+  Object.prototype.hasOwnProperty.call(statusRank, value)
+
+const isSafetyProof = (value: unknown): value is SafetyProof =>
+  typeof value === 'object' &&
+  value !== null &&
+  'photoBase64' in value &&
+  typeof value.photoBase64 === 'string' &&
+  'photoUri' in value &&
+  typeof value.photoUri === 'string' &&
+  'taggedMessage' in value &&
+  typeof value.taggedMessage === 'string' &&
+  'timestamp' in value &&
+  typeof value.timestamp === 'string'
+
+const isStationRecord = (value: unknown): value is StationRecord =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'linemanName' in value &&
+  typeof value.linemanName === 'string' &&
+  'feederLine' in value &&
+  typeof value.feederLine === 'string' &&
+  'issueMessage' in value &&
+  typeof value.issueMessage === 'string' &&
+  'requestedAt' in value &&
+  typeof value.requestedAt === 'string' &&
+  'status' in value &&
+  isRecordStatus(value.status) &&
+  (!('dateLabel' in value) || typeof value.dateLabel === 'string') &&
+  (!('syncStatus' in value) ||
+    value.syncStatus === 'SYNCED' ||
+    value.syncStatus === 'LOCAL_ONLY') &&
+  (!('disconnectProof' in value) ||
+    value.disconnectProof === undefined ||
+    (isSafetyProof(value.disconnectProof) &&
+      'powerHouseOperator' in value.disconnectProof &&
+      typeof value.disconnectProof.powerHouseOperator === 'string')) &&
+  (!('completionProof' in value) ||
+    value.completionProof === undefined ||
+    isSafetyProof(value.completionProof))
+
+const mergeRecords = (
+  serverRecords: StationRecord[],
+  localRecords: StationRecord[]
+) => {
+  const merged = new Map(localRecords.map((record) => [record.id, record]))
+
+  for (const serverRecord of serverRecords) {
+    const localRecord = merged.get(serverRecord.id)
+    if (
+      localRecord?.syncStatus === 'LOCAL_ONLY' &&
+      statusRank[localRecord.status] > statusRank[serverRecord.status]
+    ) {
+      continue
+    }
+    merged.set(serverRecord.id, serverRecord)
+  }
+
+  return [...merged.values()].sort(
+    (left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt)
+  )
+}
+
+const persistRecords = (localCode: string, records: StationRecord[]) => {
+  const key = getRecordCacheKey(localCode)
+  const serializedRecords = JSON.stringify(records)
+  const previousWrite = recordCacheWrites.get(localCode) || Promise.resolve()
+  const write = previousWrite
+    .catch(() => undefined)
+    .then(() => AsyncStorage.setItem(key, serializedRecords))
+
+  recordCacheWrites.set(localCode, write)
+  void write.catch((error: unknown) => {
+    if (useGridStore.getState().localCode !== localCode) return
+    const message = error instanceof Error ? error.message : 'Unknown storage error.'
+    useGridStore.setState({
+      connectionError: `Unable to save local station records: ${message}`,
+    })
+  })
+}
+
+const restoreRecords = async (localCode: string) => {
+  const cachedValue = await AsyncStorage.getItem(getRecordCacheKey(localCode))
+  if (cachedValue === null) return
+
+  const parsedValue: unknown = JSON.parse(cachedValue)
+  if (!Array.isArray(parsedValue)) {
+    throw new Error('The saved station records are not a valid list.')
+  }
+
+  const cachedRecords = parsedValue.map((value: unknown) => {
+    if (!isStationRecord(value)) {
+      throw new Error('A saved station record is missing required fields.')
+    }
+
+    return {
+      ...value,
+      dateLabel: value.dateLabel || formatDateLabel(value.requestedAt),
+      syncStatus: value.syncStatus || 'SYNCED',
+    }
+  })
+
+  const state = useGridStore.getState()
+  if (state.localCode !== localCode) return
+
+  const records = mergeRecords(state.records, cachedRecords)
+  useGridStore.setState({ records })
+  persistRecords(localCode, records)
+}
 
 const flushPendingCommands = (localCode: string) => {
   if (!stationSocket?.connected) return
@@ -151,17 +287,15 @@ const getStationSocket = () => {
 
       const serverRecords = payload.records.map((record) => ({
         ...record,
+        dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
         syncStatus: 'SYNCED' as const,
       }))
-      const serverIds = new Set(serverRecords.map((record) => record.id))
-      const unsyncedRecords = state.records.filter(
-        (record) =>
-          record.syncStatus === 'LOCAL_ONLY' && !serverIds.has(record.id)
-      )
+      const records = mergeRecords(serverRecords, state.records)
       useGridStore.setState({
-        records: [...serverRecords, ...unsyncedRecords],
+        records,
         connectionError: null,
       })
+      persistRecords(state.localCode, records)
     }
   )
 
@@ -199,14 +333,16 @@ function updateLocalRecord(
     return false
   }
 
-  useGridStore.setState((current) => ({
-    records: current.records.map((record) =>
-      record.id === requestId
-        ? { ...record, ...update, syncStatus: 'LOCAL_ONLY' }
-        : record
-    ),
+  const records = state.records.map((record) =>
+    record.id === requestId
+      ? { ...record, ...update, syncStatus: 'LOCAL_ONLY' as const }
+      : record
+  )
+  useGridStore.setState({
+    records,
     connectionError: null,
-  }))
+  })
+  persistRecords(state.localCode, records)
   return true
 }
 
@@ -220,7 +356,14 @@ export const useGridStore = create<GridState>((set, get) => ({
 
   setRole: (role) => set({ role }),
   setName: (name) => set({ name }),
-  setLocalCode: (code) => set({ localCode: code.replace(/[^0-9]/g, '') }),
+  setLocalCode: (code) => {
+    const localCode = code.replace(/[^0-9]/g, '')
+    set((state) =>
+      state.localCode === localCode
+        ? { localCode }
+        : { localCode, records: [] }
+    )
+  },
 
   joinStation: () => {
     const localCode = get().localCode
@@ -230,6 +373,11 @@ export const useGridStore = create<GridState>((set, get) => ({
     }
 
     set({ connectionError: null })
+    void restoreRecords(localCode).catch((error: unknown) => {
+      if (get().localCode !== localCode) return
+      const message = error instanceof Error ? error.message : 'Unknown storage error.'
+      set({ connectionError: `Unable to load local station records: ${message}` })
+    })
     const socket = getStationSocket()
     if (socket.connected) {
       joinConnectedStation(localCode)
@@ -259,10 +407,13 @@ export const useGridStore = create<GridState>((set, get) => ({
       feederLine: feederLine.trim(),
       issueMessage: issueMessage.trim(),
       requestedAt,
+      dateLabel: formatDateLabel(requestedAt),
       status: 'REQUESTED',
       syncStatus: 'LOCAL_ONLY',
     }
-    set((state) => ({ records: [record, ...state.records], connectionError: null }))
+    const records = [record, ...get().records]
+    set({ records, connectionError: null })
+    persistRecords(localCode, records)
     sendOrQueue('create_request', {
       localCode,
       requestId: id,

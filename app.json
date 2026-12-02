@@ -4,7 +4,7 @@
     "slug": "jeevaraksha",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/jeevaraksha-logo.png",
     "userInterfaceStyle": "light",
     "scheme": "jeevaraksha",
     "plugins": [
@@ -14,6 +14,15 @@
         {
           "cameraPermission": "Allow Jeeva Raksha to capture safety confirmation photos.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/jeevaraksha-logo.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F172A"
         }
       ]
     ],
@@ -25,10 +34,8 @@
         "CAMERA"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#0F172A",
+        "foregroundImage": "./assets/jeevaraksha-logo.png"
       },
       "predictiveBackGestureEnabled": false
     },
