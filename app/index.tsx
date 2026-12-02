@@ -27,7 +27,7 @@ export default function WelcomeScreen() {
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.content}>
-          <Text style={styles.branding}>JEEVARAKSHA</Text>
+          <Text style={styles.branding}>JEEVA RAKSHA</Text>
           <Text style={styles.subtitle}>Line & Substation Safety Handshake</Text>
           <TouchableOpacity style={styles.loginButton} onPress={handleLoginPress}>
             <Text style={styles.loginButtonText}>LOGIN</Text>
@@ -41,15 +41,17 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   content: {
-    padding: 30,
+    paddingHorizontal: 24,
     alignItems: 'center',
-    width: SCREEN_WIDTH * 0.85,
+    width: '100%',
+    maxWidth: 480,
   },
   branding: {
-    fontSize: 42,
+    fontSize: Math.min(42, SCREEN_WIDTH * 0.09),
     fontWeight: 'bold',
     color: '#F59E0B',
     marginBottom: 10,
