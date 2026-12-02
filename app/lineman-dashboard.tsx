@@ -9,27 +9,34 @@ import {
   ScrollView,
 } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useStore } from '../store/useGridStore'
+import { useGridStore } from '../store/useGridStore'
 import CameraTagSendCard from '../components/CameraTagSendCard'
+import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 
 export default function LineManDashboard() {
   const router = useRouter()
-  const { name, localCode } = useGridStore()
+  const { name, localCode, addRecord } = useGridStore()
   const [feederLine, setFeederLine] = useState<string>('')
   const [faultMessage, setFaultMessage] = useState<string>('')
   const [cameraVisible, setCameraVisible] = useState(false)
-  const [sendCardData, setSendCardData] = useState<any>(null)
+  const [sendCardData, setSendCardData] = useState<ConfirmationCardData | null>(null)
 
   const handleSendRequest = () => {
     if (!feederLine.trim() || !faultMessage.trim()) {
       Alert.alert('Fields required', 'Please enter feeder line and fault message')
       return
     }
-    // Navigate to simulate receiving alert at power house
+    addRecord({
+      id: `${Date.now()}`,
+      linemanName: name,
+      lineNumber: feederLine.trim(),
+      issueMessage: faultMessage.trim(),
+      requestTimestamp: new Date().toISOString(),
+    })
     router.push('/powerhouse-dashboard')
   }
 
-  const handleCameraTagSend = (data: any) => {
+  const handleCameraTagSend = (data: ConfirmationCardData) => {
     setSendCardData(data)
     // In real app, this would send data to the power house system
     Alert.alert('Sent', 'Confirmation sent to Power House Holder')
@@ -44,7 +51,6 @@ export default function LineManDashboard() {
         <Text style={styles.code}>Local Code: {localCode}</Text>
       </View>
 
-      {/* Step 1: Feeder Line & Fault Message */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Step 1: Report Fault</Text>
         <View style={styles.inputRow}>
@@ -54,7 +60,6 @@ export default function LineManDashboard() {
             value={feederLine}
             onChangeText={setFeederLine}
             style={styles.input}
-            keyboardType="number-pad"
           />
         </View>
         <View style={styles.inputRow}>
@@ -72,19 +77,16 @@ export default function LineManDashboard() {
         </TouchableOpacity>
       </View>
 
-      {/* Step 2: Power House Disconnect Camera Photo */}
       {cameraVisible && (
         <CameraTagSendCard onSend={handleCameraTagSend} />
       )}
 
-      {/* Step 3: Camera Capture Button */}
       <TouchableOpacity style={styles.cameraBtn} onPress={() => setCameraVisible(true)}>
         <Text style={styles.cameraBtnText}>
           Capture Line Condition Photo
         </Text>
       </TouchableOpacity>
 
-      {/* Step 4: Confirm & Send (simulated - would receive from Power House) */}
       {sendCardData && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Step 4: Power House Confirmation</Text>
@@ -96,6 +98,12 @@ export default function LineManDashboard() {
           <Text style={styles.confirmInfo}>Line status: {sendCardData.message}</Text>
         </View>
       )}
+      <TouchableOpacity
+        style={styles.recordsButton}
+        onPress={() => router.push('/records')}
+      >
+        <Text style={styles.recordsButtonText}>View safety records</Text>
+      </TouchableOpacity>
     </ScrollView>
   )
 }
@@ -185,5 +193,14 @@ const styles = StyleSheet.create({
     color: '#CCCCCC',
     fontSize: 14,
     marginBottom: 4,
+  },
+  recordsButton: {
+    padding: 14,
+    alignItems: 'center',
+  },
+  recordsButtonText: {
+    color: '#F59E0B',
+    fontSize: 16,
+    fontWeight: '600',
   },
 })

@@ -7,21 +7,19 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  KeyboardTypeOptions,
   Pressable,
-  Animated,
+  Alert,
 } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useStore } from '../store/useGridStore'
-import { LucideIcon } from 'lucide-react-native'
+import { useGridStore } from '../store/useGridStore'
 
 export default function RoleSelectScreen() {
   const router = useRouter()
   const [name, setName] = useState('')
   const [selectedRole, setSelectedRole] = useState<'line-man' | 'power-house' | null>(null)
-  const { setLocalCode, setName: storeSetName } = useGridStore()
+  const { localCode, setLocalCode, setName: storeSetName, setRole, validateLocalCode } =
+    useGridStore()
 
-  // Sync name to store when it changes
   const handleNameChange = (text: string) => {
     setName(text)
     storeSetName(text)
@@ -29,24 +27,26 @@ export default function RoleSelectScreen() {
 
   const handleRolePress = (role: 'line-man' | 'power-house') => {
     setSelectedRole(role)
+    setRole(role)
   }
 
   const handleLoginPress = () => {
-    // Validate that name is provided
     if (!name.trim()) {
-      alert('Name is mandatory')
+      Alert.alert('Name required', 'Please enter your name.')
       return
     }
-    // Validate local code is numeric and provided
-    const { localCode } = useGridStore()
-    if (!useGridStore().validateLocalCode(localCode)) {
-      alert('Local code must be numeric only (0-9)')
+    if (!validateLocalCode(localCode)) {
+      Alert.alert('Invalid local code', 'Enter a local code using digits only.')
       return
     }
-    // Navigate to appropriate dashboard
+    if (!selectedRole) {
+      Alert.alert('Role required', 'Please select your role.')
+      return
+    }
+
     if (selectedRole === 'line-man') {
       router.push('/lineman-dashboard')
-    } else if (selectedRole === 'power-house') {
+    } else {
       router.push('/powerhouse-dashboard')
     }
   }
@@ -64,8 +64,7 @@ export default function RoleSelectScreen() {
           <Text style={styles.subtitle}>Please fill in your details</Text>
           
           {/* Role Selector */}
-          {selectedRole && (
-            <View style={styles.roleCard}>
+          <View style={styles.roleCard}>
               <Text style={styles.roleLabel}>Role:</Text>
               <View style={styles.roleOptions}>
                 <Pressable
@@ -75,6 +74,8 @@ export default function RoleSelectScreen() {
                   ]}
                   onPress={() => handleRolePress('line-man')
                   }
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: selectedRole === 'line-man' }}
                 >
                   <Text style={styles.roleText}>Line Man</Text>
                 </Pressable>
@@ -85,12 +86,13 @@ export default function RoleSelectScreen() {
                   ]}
                   onPress={() => handleRolePress('power-house')
                   }
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: selectedRole === 'power-house' }}
                 >
                   <Text style={styles.roleText}>Power House Holder</Text>
                 </Pressable>
               </View>
-            </View>
-          )}
+          </View>
 
           {/* Name Input - Mandatory */}
           <View style={styles.inputGroup}>
@@ -100,7 +102,7 @@ export default function RoleSelectScreen() {
               value={name}
               onChangeText={handleNameChange}
               style={styles.input}
-              autoCapitalize="Words"
+              autoCapitalize="words"
               returnKeyType="next"
             />
           </View>
@@ -111,10 +113,10 @@ export default function RoleSelectScreen() {
             <TextInput
               placeholder="e.g., 577201"
               keyboardType="number-pad"
-              value={useGridStore().localCode}
-              onChangeText={useGridStore().setLocalCode}
+              value={localCode}
+              onChangeText={setLocalCode}
               style={styles.input}
-              autoCapitalize="off"
+              autoCapitalize="none"
               returnKeyType="done"
             />
           </View>
@@ -187,7 +189,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#FFFFFF',
     marginBottom: 6,
-    display: 'block',
   },
   input: {
     backgroundColor: 'rgba(255, 255, 255, 0.2)',

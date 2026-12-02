@@ -8,39 +8,50 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native'
-import { useRouter } from 'expo-router'
-import { useStore } from '../store/useGridStore'
+import * as ImagePicker from 'expo-image-picker'
+import { useGridStore } from '../store/useGridStore'
 
-export default function CameraTagSendCard({ onSend }: { onSend: (data: {
+export interface ConfirmationCardData {
   photoUri: string
-  base64: string
   message: string
   timestamp: string
   role: 'line-man' | 'power-house' | null
   name: string
-}) => void }) {
-  const router = useRouter()
-  const { localCode, name, role } = useGridStore()
+}
+
+export default function CameraTagSendCard({
+  onSend,
+}: {
+  onSend: (data: ConfirmationCardData) => void
+}) {
+  const { name, role } = useGridStore()
   const [image, setImage] = useState<string | null>(null)
-  const [base64, setBase64] = useState<string>('')
   const [message, setMessage] = useState<string>('')
   const [quickTags, setQuickTags] = useState<string[]>([])
-  const [quickTagOptions, setQuickTagOptions] = useState<string[]>([
+  const quickTagOptions = [
     'Line cleared',
     'Repair complete',
     'Ready for re-energize',
     'Fault resolved',
-  ])
+  ]
 
   const pickImage = async () => {
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-      base64: true,
-    })
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync()
+      if (!permission.granted) {
+        Alert.alert('Camera permission required', 'Allow camera access to capture a confirmation photo.')
+        return
+      }
 
-    if (!result.canceled) {
-      setImage(result.uri!)
-      setBase64(result.base64!)
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.7 })
+      if (!result.canceled && result.assets[0]) {
+        setImage(result.assets[0].uri)
+      }
+    } catch (error) {
+      Alert.alert(
+        'Unable to open camera',
+        error instanceof Error ? error.message : 'Please try again.'
+      )
     }
   }
 
@@ -53,9 +64,8 @@ export default function CameraTagSendCard({ onSend }: { onSend: (data: {
       Alert.alert('Image required', 'Please capture a photo first')
       return
     }
-    const data = {
+    const data: ConfirmationCardData = {
       photoUri: image,
-      base64,
       message: message.trim(),
       timestamp: new Date().toISOString(),
       role: role,
@@ -66,10 +76,14 @@ export default function CameraTagSendCard({ onSend }: { onSend: (data: {
 
   return (
     <View style={styles.container}>
-      {/* Camera Preview Section */}
+      <TouchableOpacity style={styles.cameraButton} onPress={pickImage}>
+        <Text style={styles.cameraButtonText}>
+          {image ? 'Retake photo' : 'Capture photo'}
+        </Text>
+      </TouchableOpacity>
+
       {image && <Image source={{ uri: image }} style={styles.preview} />}
 
-      {/* Quick Tag Chips */}
       <View style={styles.chipsContainer}>
         {quickTagOptions.map((tag) => (
           <TouchableOpacity
@@ -91,13 +105,12 @@ export default function CameraTagSendCard({ onSend }: { onSend: (data: {
         ))}
       </View>
 
-      {/* Message Input */}
       <TextInput
         placeholder="Add a confirmation message..."
         value={message}
         onChangeText={setMessage}
         style={styles.input}
-        returnKeyType="done
+        returnKeyType="done"
       />
       {message && quickTags.length > 0 && (
         <Text style={styles.chipPreview}>
@@ -105,7 +118,6 @@ export default function CameraTagSendCard({ onSend }: { onSend: (data: {
         </Text>
       )}
 
-      {/* Confirm & Send Button */}
       <TouchableOpacity style={styles.sendButton} onPress={handleSend}>
         <Text style={styles.sendButtonText}>✅ CONFIRM & SEND</Text>
       </TouchableOpacity>
@@ -117,6 +129,18 @@ const styles = StyleSheet.create({
   container: {
     padding: 20,
     backgroundColor: '#0f172a',
+  },
+  cameraButton: {
+    backgroundColor: '#10B981',
+    padding: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  cameraButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
   },
   preview: {
     width: '100%',
@@ -134,7 +158,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 20,
-    fontSize: 12,
   },
   chipSelected: {
     backgroundColor: '#111827',
