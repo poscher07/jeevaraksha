@@ -3,7 +3,7 @@ import { ImageBackground, StyleSheet, View, TouchableOpacity, Text, Dimensions }
 import { useRouter } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window')
+const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
 export default function WelcomeScreen() {
   const router = useRouter()
@@ -21,9 +21,9 @@ export default function WelcomeScreen() {
     >
       <View style={styles.overlay}>
         <LinearGradient
-          colors={['rgba(15, 23, 42, 0.8)', 'rgba(15, 23, 42, 0.)']}
-          start={0}
-          end={1}
+          colors={['rgba(15, 23, 42, 0.8)', 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.content}>
