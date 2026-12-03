@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
@@ -75,12 +76,23 @@ export default function LineManDashboard() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+    <ScrollView contentContainerStyle={styles.content}>
       <AnimatedEntrance>
       <View style={styles.header}>
-        <Text style={styles.title}>Jeeva Raksha</Text>
-        <Text style={styles.subheader}>Lineman - {name}</Text>
-        <Text style={styles.code}>Local Code: {localCode}</Text>
+        <View style={styles.headerRow}>
+          <View style={styles.headerIdentity}>
+            <Text style={styles.title}>Jeeva Raksha</Text>
+            <Text style={styles.subheader}>Lineman - {name}</Text>
+            <Text style={styles.code}>Local Code: {localCode}</Text>
+          </View>
+          <AnimatedPressable
+            style={styles.recordsButton}
+            onPress={() => router.push('/records')}
+          >
+            <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
+          </AnimatedPressable>
+        </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
           {isConnected ? 'Connected to station' : 'Offline - local updates enabled'}
         </Text>
@@ -184,20 +196,22 @@ export default function LineManDashboard() {
         </AnimatedEntrance>
       )}
 
-      <AnimatedPressable
-        style={styles.recordsButton}
-        onPress={() => router.push('/records')}
-      >
-        <Text style={styles.recordsButtonText}>View safety records</Text>
-      </AnimatedPressable>
     </ScrollView>
+    </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0f172a' },
   content: { padding: 20 },
-  header: { alignItems: 'center', marginBottom: 20 },
+  header: { marginBottom: 20 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  headerIdentity: { flex: 1, flexShrink: 1 },
   title: { fontSize: 28, color: '#F59E0B', fontWeight: 'bold' },
   subheader: { fontSize: 16, color: '#FFFFFF', marginTop: 4 },
   code: { color: '#94A3B8', fontSize: 14, marginTop: 2 },
@@ -261,16 +275,18 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   recordsButton: {
-    padding: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     alignItems: 'center',
-    borderRadius: 8,
+    backgroundColor: '#1e293b',
+    borderRadius: 9,
     borderWidth: 1,
     borderColor: '#F59E0B',
     shadowColor: '#F59E0B',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOpacity: 0.55,
+    shadowRadius: 12,
+    elevation: 7,
   },
-  recordsButtonText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
+  recordsButtonText: { color: '#FCD34D', fontSize: 13, fontWeight: '700' },
 })
