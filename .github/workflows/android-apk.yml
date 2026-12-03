@@ -53,16 +53,38 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build standalone release APK
+      - name: Enable JavaScript bundling for debug variant
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          build_gradle = Path("android/app/build.gradle")
+          contents = build_gradle.read_text()
+          react_block = re.search(r"(?m)^react\s*\{", contents)
+          if not react_block:
+              raise SystemExit("React Native Gradle configuration was not found")
+
+          setting = re.compile(r"(?m)^\s*debuggableVariants\s*=.*$")
+          if setting.search(contents):
+              contents = setting.sub("    debuggableVariants = []", contents, count=1)
+          else:
+              insert_at = react_block.end()
+              contents = contents[:insert_at] + "\n    debuggableVariants = []" + contents[insert_at:]
+
+          build_gradle.write_text(contents)
+          PY
+
+      - name: Build standalone debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleDebug
 
       - name: Verify the JavaScript bundle is packaged
         run: |
           python3 - <<'PY'
           from zipfile import ZipFile
 
-          apk_path = "android/app/build/outputs/apk/release/app-release.apk"
+          apk_path = "android/app/build/outputs/apk/debug/app-debug.apk"
           with ZipFile(apk_path) as apk:
               if "assets/index.android.bundle" not in apk.namelist():
                   raise SystemExit("APK does not contain assets/index.android.bundle")
@@ -72,6 +94,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jeevaraksha-standalone-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

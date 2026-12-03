@@ -9,7 +9,6 @@
     "scheme": "jeevaraksha",
     "plugins": [
       "expo-router",
-      "./plugins/withHighRefreshRate.js",
       [
         "expo-image-picker",
         {
