@@ -85,6 +85,7 @@ interface GridState {
   ) => void
   confirmCompletion: (requestId: string, proof: ProofInput) => void
   reenergizeLine: (requestId: string) => void
+  clearActiveSession: () => void
   resetState: () => void
   validateLocalCode: (code: string) => boolean
 }
@@ -515,6 +516,10 @@ export const useGridStore = create<GridState>((set, get) => ({
       localCode: get().localCode,
       requestId,
     })
+  },
+
+  clearActiveSession: () => {
+    set({ role: null, name: '', localCode: '' })
   },
 
   resetState: () => {

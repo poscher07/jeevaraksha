@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import {
   ImageBackground,
   StyleSheet,
@@ -8,7 +8,7 @@ import {
   ScrollView,
   Alert,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useGridStore } from '../store/useGridStore'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 
@@ -22,8 +22,17 @@ export default function RoleSelectScreen() {
     setName: storeSetName,
     setRole,
     joinStation,
+    clearActiveSession,
     validateLocalCode,
   } = useGridStore()
+
+  useFocusEffect(
+    useCallback(() => {
+      setSelectedRole(null)
+      setName('')
+      clearActiveSession()
+    }, [clearActiveSession])
+  )
 
   const handleNameChange = (text: string) => {
     setName(text)
