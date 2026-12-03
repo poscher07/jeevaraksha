@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Animated,
+  Easing,
   Pressable,
   type PressableProps,
   type StyleProp,
@@ -34,8 +35,9 @@ export function AnimatedPressable({
   useEffect(() => {
     Animated.spring(scale, {
       toValue: selected ? 1.02 : 1,
-      speed: 20,
-      bounciness: 5,
+      damping: 18,
+      stiffness: 240,
+      mass: 0.8,
       useNativeDriver: true,
     }).start()
   }, [scale, selected])
@@ -43,8 +45,9 @@ export function AnimatedPressable({
   const handlePressIn: NonNullable<PressableProps['onPressIn']> = (event) => {
     Animated.spring(scale, {
       toValue: 0.96,
-      speed: 30,
-      bounciness: 4,
+      damping: 18,
+      stiffness: 240,
+      mass: 0.8,
       useNativeDriver: true,
     }).start()
     onPressIn?.(event)
@@ -53,8 +56,9 @@ export function AnimatedPressable({
   const handlePressOut: NonNullable<PressableProps['onPressOut']> = (event) => {
     Animated.spring(scale, {
       toValue: selected ? 1.02 : 1,
-      speed: 20,
-      bounciness: 5,
+      damping: 18,
+      stiffness: 240,
+      mass: 0.8,
       useNativeDriver: true,
     }).start()
     onPressOut?.(event)
@@ -87,20 +91,21 @@ export function AnimatedEntrance({
   const [translateY] = useState(() => new Animated.Value(14))
 
   useEffect(() => {
-    const animation = Animated.sequence([
-      Animated.delay(delay),
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 320,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateY, {
-          toValue: 0,
-          duration: 320,
-          useNativeDriver: true,
-        }),
-      ]),
+    const animation = Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        delay,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        delay,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
     ])
     animation.start()
     return () => animation.stop()
