@@ -473,7 +473,10 @@ export const useGridStore = create<GridState>((set, get) => ({
   },
 
   reenergizeLine: (requestId) => {
-    if (!updateLocalRecord(requestId, 'WORK_COMPLETED', { status: 'REENERGIZED' })) {
+    if (!updateLocalRecord(requestId, 'WORK_COMPLETED', {
+      status: 'REENERGIZED',
+      reenergizedAt: new Date().toISOString(),
+    })) {
       return
     }
 

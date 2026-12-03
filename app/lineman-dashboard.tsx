@@ -6,12 +6,12 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
+import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { useGridStore } from '../store/useGridStore'
 
 export default function LineManDashboard() {
@@ -30,7 +30,8 @@ export default function LineManDashboard() {
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
 
   const myRecords = records.filter(
-    (record) => record.linemanName === name.trim()
+    (record) =>
+      record.linemanName === name.trim() && record.status !== 'REENERGIZED'
   )
 
   const handleSendRequest = () => {
@@ -75,6 +76,7 @@ export default function LineManDashboard() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <AnimatedEntrance>
       <View style={styles.header}>
         <Text style={styles.title}>Jeeva Raksha</Text>
         <Text style={styles.subheader}>Lineman - {name}</Text>
@@ -84,7 +86,9 @@ export default function LineManDashboard() {
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>
+      </AnimatedEntrance>
 
+      <AnimatedEntrance delay={80}>
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Report a fault</Text>
         <Text style={styles.label}>Feeder line</Text>
@@ -106,18 +110,19 @@ export default function LineManDashboard() {
           autoCapitalize="sentences"
           multiline
         />
-        <TouchableOpacity style={styles.primaryButton} onPress={handleSendRequest}>
+        <AnimatedPressable style={styles.primaryButton} onPress={handleSendRequest}>
           <Text style={styles.primaryButtonText}>Send request</Text>
-        </TouchableOpacity>
+        </AnimatedPressable>
       </View>
+      </AnimatedEntrance>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Station requests</Text>
-        {myRecords.length === 0 ? (
-          <Text style={styles.emptyText}>No requests for this station yet.</Text>
-        ) : (
-          myRecords.map((record) => (
-            <View key={record.id} style={styles.recordCard}>
+      {myRecords.length > 0 && (
+        <AnimatedEntrance delay={150}>
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Station requests</Text>
+          {myRecords.map((record, index) => (
+            <AnimatedEntrance key={record.id} delay={Math.min(index * 60, 300)}>
+            <View style={styles.recordCard}>
               <Text style={styles.recordTitle}>
                 {record.feederLine} · {record.status.replaceAll('_', ' ')}
               </Text>
@@ -154,12 +159,12 @@ export default function LineManDashboard() {
                 </View>
               )}
               {record.status === 'DISCONNECTED_VERIFIED' && (
-                <TouchableOpacity
+                <AnimatedPressable
                   style={styles.primaryButton}
                   onPress={() => setCameraRequestId(record.id)}
                 >
                   <Text style={styles.primaryButtonText}>Capture completion proof</Text>
-                </TouchableOpacity>
+                </AnimatedPressable>
               )}
               {record.completionProof && (
                 <Text style={styles.recordMeta}>
@@ -167,20 +172,24 @@ export default function LineManDashboard() {
                 </Text>
               )}
             </View>
-          ))
-        )}
-      </View>
-
-      {cameraRequestId && (
-        <CameraTagSendCard onSend={handleCompletionSend} />
+            </AnimatedEntrance>
+          ))}
+        </View>
+        </AnimatedEntrance>
       )}
 
-      <TouchableOpacity
+      {cameraRequestId && (
+        <AnimatedEntrance>
+        <CameraTagSendCard onSend={handleCompletionSend} />
+        </AnimatedEntrance>
+      )}
+
+      <AnimatedPressable
         style={styles.recordsButton}
         onPress={() => router.push('/records')}
       >
         <Text style={styles.recordsButtonText}>View safety records</Text>
-      </TouchableOpacity>
+      </AnimatedPressable>
     </ScrollView>
   )
 }
@@ -224,6 +233,13 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     alignItems: 'center',
     marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.38,
+    shadowRadius: 10,
+    elevation: 5,
   },
   primaryButtonText: { color: '#111827', fontSize: 15, fontWeight: '600' },
   emptyText: { color: '#94A3B8', textAlign: 'center', paddingVertical: 12 },
@@ -244,6 +260,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginTop: 8,
   },
-  recordsButton: { padding: 14, alignItems: 'center' },
+  recordsButton: {
+    padding: 14,
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 4,
+  },
   recordsButtonText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
 })

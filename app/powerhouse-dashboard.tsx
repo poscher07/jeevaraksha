@@ -5,12 +5,13 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
+import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { useGridStore } from '../store/useGridStore'
 
 export default function PowerHouseDashboard() {
@@ -25,6 +26,7 @@ export default function PowerHouseDashboard() {
     reenergizeLine,
   } = useGridStore()
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
+  const activeRecords = records.filter((record) => record.status !== 'REENERGIZED')
 
   const handleDisconnectSend = (data: ConfirmationCardData) => {
     if (!cameraRequestId) return
@@ -59,24 +61,41 @@ export default function PowerHouseDashboard() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+    <ScrollView contentContainerStyle={styles.content}>
+      <AnimatedEntrance>
       <View style={styles.header}>
-        <Text style={styles.title}>Jeeva Raksha</Text>
-        <Text style={styles.subheader}>Power House Holder - {name}</Text>
-        <Text style={styles.code}>Local Code: {localCode}</Text>
+        <View style={styles.headerRow}>
+          <View style={styles.headerIdentity}>
+            <Text style={styles.title}>Jeeva Raksha</Text>
+            <Text style={styles.subheader}>Power House Holder - {name}</Text>
+            <Text style={styles.code}>Local Code: {localCode}</Text>
+          </View>
+          <AnimatedPressable
+            style={styles.recordsButton}
+            onPress={() => router.push('/records')}
+          >
+            <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
+          </AnimatedPressable>
+        </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
           {isConnected ? 'Connected to station' : 'Offline - local updates enabled'}
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>
+      </AnimatedEntrance>
 
+      <AnimatedEntrance delay={100}>
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Station requests</Text>
-        {records.length === 0 ? (
-          <Text style={styles.emptyText}>No requests have been received.</Text>
+        {activeRecords.length === 0 ? (
+          <Text style={styles.emptyText}>
+            New Station Request · Waiting for incoming lineman requests.
+          </Text>
         ) : (
-          records.map((record) => (
-            <View key={record.id} style={styles.requestCard}>
+          activeRecords.map((record, index) => (
+            <AnimatedEntrance key={record.id} delay={Math.min(index * 60, 300)}>
+            <View style={styles.requestCard}>
               <Text style={styles.recordTitle}>
                 {record.feederLine} · {record.status.replaceAll('_', ' ')}
               </Text>
@@ -117,48 +136,53 @@ export default function PowerHouseDashboard() {
                 </View>
               )}
               {record.status === 'REQUESTED' && (
-                <TouchableOpacity
+                <AnimatedPressable
                   style={styles.confirmButton}
                   onPress={() => setCameraRequestId(record.id)}
                 >
                   <Text style={styles.confirmButtonText}>
                     Capture breaker OFF proof
                   </Text>
-                </TouchableOpacity>
+                </AnimatedPressable>
               )}
               {record.status === 'WORK_COMPLETED' && (
-                <TouchableOpacity
+                <AnimatedPressable
                   style={styles.reenergizeButton}
                   onPress={() => handleReenergize(record.id)}
                 >
                   <Text style={styles.reenergizeButtonText}>
                     Mark line re-energized
                   </Text>
-                </TouchableOpacity>
+                </AnimatedPressable>
               )}
             </View>
+            </AnimatedEntrance>
           ))
         )}
       </View>
+      </AnimatedEntrance>
 
       {cameraRequestId && (
+        <AnimatedEntrance>
         <CameraTagSendCard onSend={handleDisconnectSend} />
+        </AnimatedEntrance>
       )}
-
-      <TouchableOpacity
-        style={styles.recordsButton}
-        onPress={() => router.push('/records')}
-      >
-        <Text style={styles.recordsButtonText}>View safety records</Text>
-      </TouchableOpacity>
     </ScrollView>
+    </SafeAreaView>
   )
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0f172a' },
   content: { padding: 20 },
-  header: { alignItems: 'center', marginBottom: 20 },
+  header: { marginBottom: 20 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  headerIdentity: { flex: 1, flexShrink: 1 },
   title: { fontSize: 28, color: '#F59E0B', fontWeight: 'bold' },
   subheader: { fontSize: 16, color: '#FFFFFF', marginTop: 4 },
   code: { color: '#94A3B8', fontSize: 14, marginTop: 2 },
@@ -202,6 +226,13 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     alignItems: 'center',
     marginTop: 10,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.38,
+    shadowRadius: 10,
+    elevation: 5,
   },
   confirmButtonText: { color: '#111827', fontSize: 14, fontWeight: '600' },
   reenergizeButton: {
@@ -210,8 +241,28 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     alignItems: 'center',
     marginTop: 10,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    elevation: 5,
   },
   reenergizeButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-  recordsButton: { padding: 14, alignItems: 'center' },
-  recordsButtonText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
+  recordsButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    backgroundColor: '#1e293b',
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.55,
+    shadowRadius: 12,
+    elevation: 7,
+  },
+  recordsButtonText: { color: '#FCD34D', fontSize: 13, fontWeight: '700' },
 })

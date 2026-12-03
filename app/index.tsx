@@ -5,11 +5,11 @@ import {
   ImageBackground,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
+import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
@@ -34,7 +34,7 @@ export default function WelcomeScreen() {
           end={{ x: 0, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        <View style={styles.content}>
+        <AnimatedEntrance style={styles.content}>
           <Image
             source={require('../assets/jeevaraksha-logo.png')}
             style={styles.logo}
@@ -42,10 +42,13 @@ export default function WelcomeScreen() {
           />
           <Text style={styles.branding}>JEEVA RAKSHA</Text>
           <Text style={styles.subtitle}>Line & Substation Safety Handshake</Text>
-          <TouchableOpacity style={styles.loginButton} onPress={handleLoginPress}>
+          <AnimatedPressable
+            style={styles.loginButton}
+            onPress={handleLoginPress}
+          >
             <Text style={styles.loginButtonText}>LOGIN</Text>
-          </TouchableOpacity>
-        </View>
+          </AnimatedPressable>
+        </AnimatedEntrance>
       </View>
     </ImageBackground>
   )
@@ -85,10 +88,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#F59E0B',
     paddingVertical: 16,
     paddingHorizontal: 32,
-    borderRadius: 8,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 0,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.7,
+    shadowRadius: 18,
+    elevation: 10,
   },
   loginButtonText: {
     color: '#111827',

@@ -5,13 +5,12 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   ScrollView,
-  Pressable,
   Alert,
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useGridStore } from '../store/useGridStore'
+import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 
 export default function RoleSelectScreen() {
   const router = useRouter()
@@ -35,6 +34,8 @@ export default function RoleSelectScreen() {
     setSelectedRole(role)
     setRole(role)
   }
+  const canContinue =
+    !!selectedRole && !!name.trim() && validateLocalCode(localCode)
 
   const handleLoginPress = () => {
     if (!name.trim()) {
@@ -70,41 +71,68 @@ export default function RoleSelectScreen() {
     >
       <View style={styles.backgroundOverlay}>
         <ScrollView contentContainerStyle={styles.container}>
+          <AnimatedEntrance>
           <Text style={styles.title}>JeevaRaksha Login</Text>
           <Text style={styles.subtitle}>Please fill in your details</Text>
+          </AnimatedEntrance>
           
           {/* Role Selector */}
+          <AnimatedEntrance delay={80}>
           <View style={styles.roleCard}>
               <Text style={styles.roleLabel}>Role:</Text>
               <View style={styles.roleOptions}>
-                <Pressable
+                <AnimatedPressable
+                  containerStyle={styles.roleOptionContainer}
                   style={[
                     styles.roleOption,
                     selectedRole === 'line-man' && styles.roleOptionSelected,
                   ]}
-                  onPress={() => handleRolePress('line-man')
-                  }
+                  onPress={() => handleRolePress('line-man')}
+                  selected={selectedRole === 'line-man'}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedRole === 'line-man' }}
                 >
-                  <Text style={styles.roleText}>Line Man</Text>
-                </Pressable>
-                <Pressable
+                  <Text
+                    style={[
+                      styles.roleText,
+                      selectedRole === 'line-man' && styles.roleTextSelected,
+                    ]}
+                  >
+                    Line Man
+                  </Text>
+                  {selectedRole === 'line-man' && (
+                    <Text style={styles.selectedBadge}>SELECTED</Text>
+                  )}
+                </AnimatedPressable>
+                <AnimatedPressable
+                  containerStyle={styles.roleOptionContainer}
                   style={[
                     styles.roleOption,
                     selectedRole === 'power-house' && styles.roleOptionSelected,
                   ]}
-                  onPress={() => handleRolePress('power-house')
-                  }
+                  onPress={() => handleRolePress('power-house')}
+                  selected={selectedRole === 'power-house'}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedRole === 'power-house' }}
                 >
-                  <Text style={styles.roleText}>Power House Holder</Text>
-                </Pressable>
+                  <Text
+                    style={[
+                      styles.roleText,
+                      selectedRole === 'power-house' && styles.roleTextSelected,
+                    ]}
+                  >
+                    Power House Holder
+                  </Text>
+                  {selectedRole === 'power-house' && (
+                    <Text style={styles.selectedBadge}>SELECTED</Text>
+                  )}
+                </AnimatedPressable>
               </View>
           </View>
+          </AnimatedEntrance>
 
           {/* Name Input - Mandatory */}
+          <AnimatedEntrance delay={150}>
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Full Name</Text>
             <TextInput
@@ -116,8 +144,10 @@ export default function RoleSelectScreen() {
               returnKeyType="next"
             />
           </View>
+          </AnimatedEntrance>
 
           {/* Common Local Code Input - Numbers Only */}
+          <AnimatedEntrance delay={220}>
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Local Code</Text>
             <TextInput
@@ -130,10 +160,19 @@ export default function RoleSelectScreen() {
               returnKeyType="done"
             />
           </View>
+          </AnimatedEntrance>
 
-          <TouchableOpacity style={styles.loginButton} onPress={handleLoginPress}>
+          <AnimatedEntrance delay={290}>
+          <AnimatedPressable
+            style={[
+              styles.loginButton,
+              canContinue && styles.loginButtonReady,
+            ]}
+            onPress={handleLoginPress}
+          >
             <Text style={styles.buttonText}>Continue</Text>
-          </TouchableOpacity>
+          </AnimatedPressable>
+          </AnimatedEntrance>
         </ScrollView>
       </View>
     </ImageBackground>
@@ -179,18 +218,34 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   roleOption: {
-    flex: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     padding: 12,
     borderRadius: 6,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
+  roleOptionContainer: { flex: 1 },
   roleOptionSelected: {
     backgroundColor: '#F59E0B',
+    borderColor: '#FDE68A',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.75,
+    shadowRadius: 14,
+    elevation: 9,
   },
   roleText: {
     color: '#111827',
     fontSize: 14,
     textAlign: 'center',
+  },
+  roleTextSelected: { fontWeight: '700' },
+  selectedBadge: {
+    color: '#111827',
+    fontSize: 9,
+    fontWeight: '800',
+    marginTop: 6,
   },
   inputGroup: {
     marginBottom: 16,
@@ -213,6 +268,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     marginTop: 20,
+  },
+  loginButtonReady: {
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.75,
+    shadowRadius: 16,
+    elevation: 10,
   },
   buttonText: {
     color: '#111827',

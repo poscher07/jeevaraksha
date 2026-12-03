@@ -3,13 +3,13 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   Image,
   StyleSheet,
   Alert,
 } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import { useGridStore } from '../store/useGridStore'
+import { AnimatedPressable } from './AnimatedFeedback'
 
 export interface ConfirmationCardData {
   photoUri: string
@@ -88,17 +88,17 @@ export default function CameraTagSendCard({
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={styles.cameraButton} onPress={pickImage}>
+      <AnimatedPressable style={styles.cameraButton} onPress={pickImage}>
         <Text style={styles.cameraButtonText}>
-          {image ? 'Retake photo' : 'Capture photo'}
+          {image ? 'Retake photo' : 'Open Camera'}
         </Text>
-      </TouchableOpacity>
+      </AnimatedPressable>
 
       {image && <Image source={{ uri: image }} style={styles.preview} />}
 
       <View style={styles.chipsContainer}>
         {quickTagOptions.map((tag) => (
-          <TouchableOpacity
+          <AnimatedPressable
             key={tag}
             style={[
               styles.chip,
@@ -113,7 +113,7 @@ export default function CameraTagSendCard({
             }}
           >
             <Text style={styles.chipText}>{tag}</Text>
-          </TouchableOpacity>
+          </AnimatedPressable>
         ))}
       </View>
 
@@ -130,9 +130,9 @@ export default function CameraTagSendCard({
         </Text>
       )}
 
-      <TouchableOpacity style={styles.sendButton} onPress={handleSend}>
+      <AnimatedPressable style={styles.sendButton} onPress={handleSend}>
         <Text style={styles.sendButtonText}>✅ CONFIRM & SEND</Text>
-      </TouchableOpacity>
+      </AnimatedPressable>
     </View>
   )
 }
@@ -148,6 +148,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    elevation: 5,
   },
   cameraButtonText: {
     color: '#FFFFFF',
@@ -191,6 +198,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     marginTop: 20,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    elevation: 6,
   },
   sendButtonText: {
     color: '#111827',
