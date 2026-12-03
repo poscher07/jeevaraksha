@@ -70,11 +70,13 @@ interface GridState {
   localCode: string
   records: StationRecord[]
   isConnected: boolean
+  isConnecting: boolean
   connectionError: string | null
   setRole: (role: 'line-man' | 'power-house') => void
   setName: (name: string) => void
   setLocalCode: (code: string) => void
   joinStation: () => boolean
+  reconnectStation: () => void
   createRequest: (input: CreateRequestInput) => string | null
   confirmDisconnect: (
     requestId: string,
@@ -249,20 +251,30 @@ const getStationSocket = () => {
 
   stationSocket = io(BACKEND_URL, {
     autoConnect: false,
-    transports: ['websocket'],
+    transports: ['polling', 'websocket'],
+    upgrade: true,
+    rememberUpgrade: false,
     reconnection: true,
     reconnectionAttempts: Infinity,
+    reconnectionDelay: 1500,
+    reconnectionDelayMax: 5000,
+    timeout: 60000,
   })
 
   stationSocket.on('connect', () => {
     const localCode = useGridStore.getState().localCode
-    useGridStore.setState({ isConnected: true, connectionError: null })
+    useGridStore.setState({
+      isConnected: true,
+      isConnecting: false,
+      connectionError: null,
+    })
     if (isNumericLocalCode(localCode)) joinConnectedStation(localCode)
   })
 
   stationSocket.on('disconnect', () => {
     useGridStore.setState({
       isConnected: false,
+      isConnecting: stationSocket?.active ?? false,
       connectionError: 'Offline. Updates are saved locally and will sync after reconnecting.',
     })
   })
@@ -270,6 +282,7 @@ const getStationSocket = () => {
   stationSocket.on('connect_error', (error: Error) => {
     useGridStore.setState({
       isConnected: false,
+      isConnecting: stationSocket?.active ?? true,
       connectionError: `Unable to reach the station server: ${error.message}`,
     })
   })
@@ -316,6 +329,7 @@ const sendOrQueue = (event: StationEvent, payload: Record<string, string>) => {
   }
 
   pendingCommands.push({ event, payload })
+  useGridStore.setState({ isConnected: false, isConnecting: true })
   socket.connect()
 }
 
@@ -352,6 +366,7 @@ export const useGridStore = create<GridState>((set, get) => ({
   localCode: '',
   records: [],
   isConnected: false,
+  isConnecting: false,
   connectionError: null,
 
   setRole: (role) => set({ role }),
@@ -380,11 +395,27 @@ export const useGridStore = create<GridState>((set, get) => ({
     })
     const socket = getStationSocket()
     if (socket.connected) {
+      set({ isConnecting: false })
       joinConnectedStation(localCode)
     } else {
+      set({ isConnected: false, isConnecting: true })
       socket.connect()
     }
     return true
+  },
+
+  reconnectStation: () => {
+    const localCode = get().localCode
+    if (!isNumericLocalCode(localCode)) return
+
+    const socket = getStationSocket()
+    if (socket.connected) {
+      joinConnectedStation(localCode)
+      return
+    }
+
+    set({ isConnected: false, isConnecting: true, connectionError: null })
+    socket.connect()
   },
 
   createRequest: ({ linemanName, feederLine, issueMessage }) => {
@@ -499,6 +530,7 @@ export const useGridStore = create<GridState>((set, get) => ({
       localCode: '',
       records: [],
       isConnected: false,
+      isConnecting: false,
       connectionError: null,
     })
   },

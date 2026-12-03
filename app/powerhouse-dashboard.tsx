@@ -21,6 +21,7 @@ export default function PowerHouseDashboard() {
     localCode,
     records,
     isConnected,
+    isConnecting,
     connectionError,
     confirmDisconnect,
     reenergizeLine,
@@ -79,7 +80,11 @@ export default function PowerHouseDashboard() {
           </AnimatedPressable>
         </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
-          {isConnected ? 'Connected to station' : 'Offline - local updates enabled'}
+          {isConnected
+            ? 'Live Station Connected (4G/5G Online)'
+            : isConnecting
+              ? 'Connecting to Station Server...'
+              : 'Offline - local updates enabled'}
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>

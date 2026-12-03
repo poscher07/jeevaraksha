@@ -1,2 +1,1 @@
-export const BACKEND_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'https://jeevaraksha-api.onrender.com'
+export const BACKEND_URL = 'https://jeevaraksha-0f0f.onrender.com'

@@ -22,6 +22,7 @@ export default function LineManDashboard() {
     localCode,
     records,
     isConnected,
+    isConnecting,
     connectionError,
     createRequest,
     confirmCompletion,
@@ -94,7 +95,11 @@ export default function LineManDashboard() {
           </AnimatedPressable>
         </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
-          {isConnected ? 'Connected to station' : 'Offline - local updates enabled'}
+          {isConnected
+            ? 'Live Station Connected (4G/5G Online)'
+            : isConnecting
+              ? 'Connecting to Station Server...'
+              : 'Offline - local updates enabled'}
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>

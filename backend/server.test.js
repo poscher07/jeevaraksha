@@ -119,6 +119,30 @@ test('health endpoint responds with status ok', async (context) => {
   assert.deepEqual(await response.json(), { status: 'ok' })
 })
 
+test('configures mobile-friendly Socket.IO and accepts larger JSON requests', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+
+  context.after(async () => {
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+
+  assert.equal(service.io.engine.opts.maxHttpBufferSize, 1e7)
+  assert.equal(service.io.engine.opts.pingTimeout, 60000)
+  assert.equal(service.io.engine.opts.pingInterval, 25000)
+  assert.deepEqual(service.io.engine.opts.transports, ['polling', 'websocket'])
+  assert.equal(service.io._opts.cors.origin, '*')
+
+  const response = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ payload: 'x'.repeat(1_100_000) }),
+  })
+  assert.equal(response.status, 404)
+})
+
 test('rejects station codes that are not numeric strings', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')

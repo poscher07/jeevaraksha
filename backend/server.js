@@ -61,7 +61,7 @@ function createJeevaServer({
 } = {}) {
   const app = express()
   app.use(cors({ origin: '*' }))
-  app.use(express.json({ limit: '1mb' }))
+  app.use(express.json({ limit: '10mb' }))
   app.get('/health', (_request, response) => {
     response.json({ status: 'ok' })
   })
@@ -72,7 +72,10 @@ function createJeevaServer({
       origin: '*',
       methods: ['GET', 'POST'],
     },
-    maxHttpBufferSize: 10 * 1024 * 1024,
+    transports: ['polling', 'websocket'],
+    maxHttpBufferSize: 1e7,
+    pingTimeout: 60000,
+    pingInterval: 25000,
   })
   fs.mkdirSync(path.dirname(recordsFilePath), { recursive: true })
   if (!fs.existsSync(recordsFilePath)) {
