@@ -30,6 +30,10 @@ function nextEvent(socket, eventName) {
   })
 }
 
+function recordsFromEvent(payload) {
+  return Array.isArray(payload) ? payload : payload.records
+}
+
 test('station requests follow disconnect, completion, and re-energize states', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')
@@ -62,7 +66,7 @@ test('station requests follow disconnect, completion, and re-energize states', a
     issueMessage: 'Tree fallen on F12',
     requestedAt: '2026-12-03T00:00:00.000Z',
   })
-  const created = (await createdRecords).records[0]
+  const created = recordsFromEvent(await createdRecords)[0]
   assert.equal(created.id, 'request-1')
   assert.equal(created.status, 'REQUESTED')
   assert.equal(created.dateLabel, 'Dec 3, 2026')
@@ -78,7 +82,7 @@ test('station requests follow disconnect, completion, and re-energize states', a
     timestamp: '2026-12-03T00:01:00.000Z',
     powerHouseOperator: 'Suresh Patel',
   })
-  const disconnected = (await disconnectedRecords).records[0]
+  const disconnected = recordsFromEvent(await disconnectedRecords)[0]
   assert.equal(disconnected.status, 'DISCONNECTED_PENDING_APPROVAL')
   assert.equal(disconnected.disconnectProof.powerHouseOperator, 'Suresh Patel')
   assert.equal(disconnected.disconnectProof.photoUri, 'file:///power-house-proof.jpg')
@@ -101,7 +105,7 @@ test('station requests follow disconnect, completion, and re-energize states', a
     rejectionReason: 'Wrong line disconnected',
     rejectedAt: '2026-12-03T00:01:30.000Z',
   })
-  const rejected = (await rejectedRecords).records[0]
+  const rejected = recordsFromEvent(await rejectedRecords)[0]
   assert.equal(rejected.status, 'DISCONNECT_REJECTED')
   assert.equal(rejected.rejectionReason, 'Wrong line disconnected')
   assert.equal(rejected.rejectionHistory.length, 1)
@@ -116,7 +120,7 @@ test('station requests follow disconnect, completion, and re-energize states', a
     timestamp: '2026-12-03T00:02:00.000Z',
     powerHouseOperator: 'Suresh Patel',
   })
-  const resent = (await resentRecords).records[0]
+  const resent = recordsFromEvent(await resentRecords)[0]
   assert.equal(resent.status, 'DISCONNECTED_PENDING_APPROVAL')
   assert.equal(resent.rejectionReason, undefined)
   assert.equal(resent.rejectedAt, undefined)
@@ -127,7 +131,10 @@ test('station requests follow disconnect, completion, and re-energize states', a
     localCode: '577201',
     recordId: 'request-1',
   })
-  assert.equal((await approvedRecords).records[0].status, 'DISCONNECTED_APPROVED')
+  assert.equal(
+    recordsFromEvent(await approvedRecords)[0].status,
+    'DISCONNECTED_APPROVED'
+  )
 
   const completedRecords = nextEvent(client, 'station_records')
   client.emit('confirm_completion', {
@@ -138,16 +145,96 @@ test('station requests follow disconnect, completion, and re-energize states', a
     taggedMessage: 'Repair complete',
     timestamp: '2026-12-03T00:02:00.000Z',
   })
-  const completed = (await completedRecords).records[0]
+  const completed = recordsFromEvent(await completedRecords)[0]
   assert.equal(completed.status, 'WORK_COMPLETED')
   assert.equal(completed.completionProof.taggedMessage, 'Repair complete')
   assert.equal(completed.completionProof.photoUri, 'file:///lineman-proof.jpg')
 
   const reenergizedRecords = nextEvent(client, 'station_records')
   client.emit('reenergize_line', { localCode: '577201', requestId: 'request-1' })
-  const reenergized = (await reenergizedRecords).records[0]
+  const reenergized = recordsFromEvent(await reenergizedRecords)[0]
   assert.equal(reenergized.status, 'REENERGIZED')
   assert.ok(reenergized.reenergizedAt)
+})
+
+test('create requests reach station clients before the sender joins a room', async (context) => {
+  const recordsFilePath = path.join(os.tmpdir(), `jeevaraksha-global-${randomUUID()}.json`)
+  const service = createTestServer(context, recordsFilePath)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+  const lineman = createClient(`http://127.0.0.1:${address.port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+  })
+  const powerHouse = createClient(`http://127.0.0.1:${address.port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+  })
+
+  context.after(async () => {
+    lineman.disconnect()
+    powerHouse.disconnect()
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+  await Promise.all(
+    [lineman, powerHouse].map(
+      (client) =>
+        new Promise((resolve, reject) => {
+          client.once('connect', resolve)
+          client.once('connect_error', reject)
+        })
+    )
+  )
+
+  const joined = nextEvent(powerHouse, 'station_records')
+  powerHouse.emit('join_station', { localCode: ' 577201 ' })
+  assert.deepEqual((await joined).records, [])
+
+  const roomUpdate = nextEvent(powerHouse, 'station_records')
+  const globalUpdate = nextEvent(lineman, 'station_records_global')
+  lineman.emit('create_request', {
+    id: 'socket-request',
+    localCode: ' 577201 ',
+    linemanName: 'Anita Rao',
+    feederLine: 'F10',
+    issueMessage: 'Branch near conductor',
+    requestedAt: '2026-12-03T00:00:00.000Z',
+  })
+  const roomRecords = recordsFromEvent(await roomUpdate)
+  const globalPayload = await globalUpdate
+  assert.equal(roomRecords[0].id, 'socket-request')
+  assert.equal(roomRecords[0].localCode, '577201')
+  assert.equal(globalPayload.localCode, '577201')
+  assert.deepEqual(globalPayload.records, roomRecords)
+
+  const response = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/%20577201%20/request`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'rest-request',
+        localCode: ' 577201 ',
+        linemanName: 'Ramesh Kumar',
+        feederLine: 'F12',
+        issueMessage: 'Tree fallen on F12',
+      }),
+    }
+  )
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.deepEqual(Object.keys(result), ['ok', 'record', 'records'])
+  assert.equal(result.ok, true)
+  assert.equal(result.record.id, 'rest-request')
+  assert.equal(result.record.status, 'REQUESTED')
+  assert.equal(result.record.localCode, '577201')
+  assert.equal(result.records.length, 2)
+
+  const persistedRecords = JSON.parse(fs.readFileSync(recordsFilePath, 'utf8'))
+  assert.deepEqual(Object.keys(persistedRecords), ['577201'])
+  assert.equal(service.stationRecords.has(' 577201 '), false)
+  assert.equal(service.stationRecords.get('577201').length, 2)
 })
 
 test('health endpoint responds with status ok', async (context) => {
@@ -279,7 +366,7 @@ test('REST station routes sync records and accept photos larger than 8 MB', asyn
     }
   )
   assert.equal(createdResponse.status, 200)
-  assert.equal((await requestCreated).records[0].id, 'rest-request')
+  assert.equal(recordsFromEvent(await requestCreated)[0].id, 'rest-request')
 
   const largePhoto = `data:image/jpeg;base64,${'a'.repeat(9 * 1024 * 1024)}`
   const disconnectBroadcast = nextEvent(client, 'station_records')
@@ -299,7 +386,7 @@ test('REST station routes sync records and accept photos larger than 8 MB', asyn
     }
   )
   assert.equal(disconnectResponse.status, 200)
-  const disconnectedRecords = (await disconnectBroadcast).records
+  const disconnectedRecords = recordsFromEvent(await disconnectBroadcast)
   assert.equal(disconnectedRecords[0].status, 'DISCONNECTED_PENDING_APPROVAL')
   assert.equal(disconnectedRecords[0].disconnectProof.photoBase64, largePhoto)
 
@@ -317,7 +404,7 @@ test('REST station routes sync records and accept photos larger than 8 MB', asyn
     }
   )
   assert.equal(rejectionResponse.status, 200)
-  const rejectedRecords = (await rejectionBroadcast).records
+  const rejectedRecords = recordsFromEvent(await rejectionBroadcast)
   assert.equal(rejectedRecords[0].status, 'DISCONNECT_REJECTED')
   assert.equal(rejectedRecords[0].rejectionReason, 'Image quality not satisfied')
 

@@ -39,6 +39,7 @@ export interface CompletionProof extends SafetyProof {
 
 export interface LineRecord {
   id: string
+  localCode: string
   linemanName: string
   feederLine: string
   issueMessage: string

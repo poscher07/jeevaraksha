@@ -9,6 +9,14 @@ const { Server } = require('socket.io')
 const LOCAL_CODE_PATTERN = /^\d+$/
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
+function normalizeLocalCode(value) {
+  const localCode = String(value ?? '').trim()
+  if (!LOCAL_CODE_PATTERN.test(localCode)) {
+    throw new Error('localCode must contain digits only.')
+  }
+  return localCode
+}
+
 function requireString(value, label, maxLength) {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > maxLength) {
     throw new Error(`${label} must be a non-empty string of at most ${maxLength} characters.`)
@@ -91,42 +99,50 @@ function createJeevaServer({
   }
 
   const stationRecords = new Map()
-  for (const [localCode, records] of Object.entries(savedRecords)) {
-    if (!LOCAL_CODE_PATTERN.test(localCode) || !Array.isArray(records)) {
-      throw new Error(`Invalid persisted records for station ${localCode}.`)
+  for (const [storedLocalCode, records] of Object.entries(savedRecords)) {
+    let localCode
+    try {
+      localCode = normalizeLocalCode(storedLocalCode)
+    } catch {
+      throw new Error(`Invalid persisted records for station ${storedLocalCode}.`)
+    }
+    if (!Array.isArray(records)) {
+      throw new Error(`Invalid persisted records for station ${storedLocalCode}.`)
     }
 
+    const normalizedRecords = records.map((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new Error(`Invalid persisted record for station ${localCode}.`)
+      }
+      const requestedAt = requireTimestamp(record.requestedAt, 'requestedAt')
+      const status =
+        record.status === 'DISCONNECTED_VERIFIED'
+          ? 'DISCONNECTED_APPROVED'
+          : record.status
+      const disconnectProof =
+        record.disconnectProof &&
+        typeof record.disconnectProof === 'object' &&
+        record.disconnectProof.status === 'DISCONNECTED_VERIFIED'
+          ? {
+              ...record.disconnectProof,
+              status: 'DISCONNECTED_APPROVED',
+            }
+          : record.disconnectProof
+      return {
+        ...record,
+        localCode,
+        requestedAt,
+        status,
+        disconnectProof,
+        dateLabel:
+          typeof record.dateLabel === 'string' && record.dateLabel
+            ? record.dateLabel
+            : formatDateLabel(requestedAt),
+      }
+    })
     stationRecords.set(
       localCode,
-      records.map((record) => {
-        if (!record || typeof record !== 'object' || Array.isArray(record)) {
-          throw new Error(`Invalid persisted record for station ${localCode}.`)
-        }
-        const requestedAt = requireTimestamp(record.requestedAt, 'requestedAt')
-        const status =
-          record.status === 'DISCONNECTED_VERIFIED'
-            ? 'DISCONNECTED_APPROVED'
-            : record.status
-        const disconnectProof =
-          record.disconnectProof &&
-          typeof record.disconnectProof === 'object' &&
-          record.disconnectProof.status === 'DISCONNECTED_VERIFIED'
-            ? {
-                ...record.disconnectProof,
-                status: 'DISCONNECTED_APPROVED',
-              }
-            : record.disconnectProof
-        return {
-          ...record,
-          requestedAt,
-          status,
-          disconnectProof,
-          dateLabel:
-            typeof record.dateLabel === 'string' && record.dateLabel
-              ? record.dateLabel
-              : formatDateLabel(requestedAt),
-        }
-      })
+      [...(stationRecords.get(localCode) || []), ...normalizedRecords]
     )
   }
 
@@ -148,6 +164,7 @@ function createJeevaServer({
   persistStationRecords()
 
   const saveRecords = (localCode, records) => {
+    localCode = normalizeLocalCode(localCode)
     const previousRecords = stationRecords.get(localCode)
     stationRecords.set(localCode, records)
     try {
@@ -162,20 +179,18 @@ function createJeevaServer({
     }
   }
 
-  const getRecords = (localCode) => sortRecords(stationRecords.get(localCode) || [])
+  const getRecords = (localCode) =>
+    sortRecords(stationRecords.get(normalizeLocalCode(localCode)) || [])
 
   const broadcastRecords = (localCode) => {
-    io.to(String(localCode)).emit('station_records', {
-      localCode,
-      records: getRecords(localCode),
-    })
+    localCode = normalizeLocalCode(localCode)
+    const recordsForCode = getRecords(localCode)
+    io.to(localCode).emit('station_records', recordsForCode)
+    io.emit('station_records_global', { localCode, records: recordsForCode })
   }
 
   const requireJoinedStation = (socket, payload) => {
-    const localCode = payload && payload.localCode
-    if (typeof localCode !== 'string' || !LOCAL_CODE_PATTERN.test(localCode)) {
-      throw new Error('localCode must contain digits only.')
-    }
+    const localCode = normalizeLocalCode(payload && payload.localCode)
     if (socket.data.localCode !== localCode) {
       throw new Error('Join this station before sending station events.')
     }
@@ -207,9 +222,10 @@ function createJeevaServer({
   }
 
   const applyStationEvent = (localCode, event, payload) => {
+    localCode = normalizeLocalCode(localCode)
     if (event === 'create_request') {
-      const requestId = payload.requestId
-        ? requireString(payload.requestId, 'requestId', 128)
+      const requestId = payload.id || payload.requestId
+        ? requireString(payload.id || payload.requestId, 'id', 128)
         : randomUUID()
       if (!REQUEST_ID_PATTERN.test(requestId)) {
         throw new Error('requestId contains unsupported characters.')
@@ -223,6 +239,7 @@ function createJeevaServer({
         : new Date().toISOString()
       const record = {
         id: requestId,
+        localCode,
         linemanName: requireString(payload.linemanName, 'linemanName', 120),
         feederLine: requireString(payload.feederLine, 'feederLine', 80),
         issueMessage: requireString(payload.issueMessage, 'issueMessage', 1000),
@@ -411,9 +428,13 @@ function createJeevaServer({
   }
 
   app.get('/api/records/:localCode', (request, response) => {
-    const { localCode } = request.params
-    if (!LOCAL_CODE_PATTERN.test(localCode)) {
-      response.status(400).json({ message: 'localCode must contain digits only.' })
+    let localCode
+    try {
+      localCode = normalizeLocalCode(request.params.localCode)
+    } catch (error) {
+      response.status(400).json({
+        message: error instanceof Error ? error.message : 'Invalid station code.',
+      })
       return
     }
 
@@ -421,16 +442,23 @@ function createJeevaServer({
   })
 
   const handleRestAction = (event) => (request, response) => {
-    const { localCode } = request.params
-    if (!LOCAL_CODE_PATTERN.test(localCode)) {
-      response.status(400).json({ message: 'localCode must contain digits only.' })
-      return
-    }
-
     try {
-      applyStationEvent(localCode, event, request.body || {})
+      const localCode = normalizeLocalCode(request.params.localCode)
+      const payload = request.body || {}
+      if (
+        event === 'create_request' &&
+        payload.localCode !== undefined &&
+        normalizeLocalCode(payload.localCode) !== localCode
+      ) {
+        throw new Error('localCode must match the request path.')
+      }
+      const record = applyStationEvent(localCode, event, payload)
       broadcastRecords(localCode)
-      sendStationRecords(response, localCode)
+      response.json({
+        ok: true,
+        record,
+        records: getRecords(localCode),
+      })
     } catch (error) {
       response.status(400).json({
         message: error instanceof Error ? error.message : 'Invalid station update.',
@@ -450,9 +478,13 @@ function createJeevaServer({
 
   io.on('connection', (socket) => {
     socket.on('join_station', (payload) => {
-      const localCode = payload && payload.localCode
-      if (typeof localCode !== 'string' || !LOCAL_CODE_PATTERN.test(localCode)) {
-        socket.emit('station_error', { message: 'localCode must contain digits only.' })
+      let localCode
+      try {
+        localCode = normalizeLocalCode(payload && payload.localCode)
+      } catch (error) {
+        socket.emit('station_error', {
+          message: error instanceof Error ? error.message : 'Invalid station code.',
+        })
         return
       }
 
@@ -466,10 +498,16 @@ function createJeevaServer({
     })
 
     socket.on('create_request', (payload) => {
-      handleStationEvent(socket, payload, (localCode) => {
-        applyStationEvent(localCode, 'create_request', payload)
+      try {
+        const localCode = normalizeLocalCode(payload && payload.localCode)
+        applyStationEvent(localCode, 'create_request', payload || {})
         broadcastRecords(localCode)
-      })
+      } catch (error) {
+        socket.emit('station_error', {
+          message: error instanceof Error ? error.message : 'Invalid station request.',
+          requestId: payload && (payload.id || payload.requestId),
+        })
+      }
     })
 
     socket.on('confirm_disconnect', (payload) => {

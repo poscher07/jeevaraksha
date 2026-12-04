@@ -28,10 +28,15 @@ export default function PowerHouseDashboard() {
     startBackgroundSync,
   } = useGridStore()
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
-  const activeRecords = records.filter((record) => record.status !== 'REENERGIZED')
+  const cleanLocalCode = String(localCode).trim()
+  const activeRecords = records.filter(
+    (record) =>
+      String(record.localCode).trim() === cleanLocalCode &&
+      record.status !== 'REENERGIZED'
+  )
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
-  const rejectedRecord = records.find(
+  const rejectedRecord = activeRecords.find(
     (record) => record.status === 'DISCONNECT_REJECTED'
   )
   const activeCameraRequestId = cameraRequestId || rejectedRecord?.id || null

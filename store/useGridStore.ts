@@ -82,6 +82,7 @@ const commandsInFlight = new Set<string>()
 const syncsInFlight = new Set<string>()
 
 const isNumericLocalCode = (code: string) => /^\d+$/.test(code)
+const normalizeLocalCode = (value: unknown) => String(value ?? '').trim()
 const getRecordCacheKey = (localCode: string) =>
   `@jeevaraksha_records_${localCode}`
 
@@ -138,6 +139,8 @@ const isStationRecord = (value: unknown): value is StationRecord =>
   !Array.isArray(value) &&
   'id' in value &&
   typeof value.id === 'string' &&
+  'localCode' in value &&
+  typeof value.localCode === 'string' &&
   'linemanName' in value &&
   typeof value.linemanName === 'string' &&
   'feederLine' in value &&
@@ -204,6 +207,11 @@ const normalizeLegacyRecord = (value: unknown) => {
     disconnectProof: proof,
   }
 }
+
+const addLocalCode = (value: unknown, localCode: string) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? { ...value, localCode }
+    : value
 
 const mergeRecords = (
   serverRecords: StationRecord[],
@@ -277,7 +285,7 @@ const restoreRecords = async (localCode: string) => {
   }
 
   const cachedRecords = parsedValue.map((value: unknown) => {
-    const record = normalizeLegacyRecord(value)
+    const record = normalizeLegacyRecord(addLocalCode(value, localCode))
     if (!isStationRecord(record)) {
       throw new Error('A saved station record is missing required fields.')
     }
@@ -318,7 +326,9 @@ const applyServerRecords = (localCode: string, values: unknown) => {
   if (!Array.isArray(values)) {
     throw new Error('The station server returned an invalid records list.')
   }
-  const normalizedValues = values.map(normalizeLegacyRecord)
+  const normalizedValues = values.map((value) =>
+    normalizeLegacyRecord(addLocalCode(value, localCode))
+  )
   if (!normalizedValues.every(isStationRecord)) {
     throw new Error('The station server returned an invalid records list.')
   }
@@ -386,7 +396,7 @@ const postCommand = async (command: PendingCommand) => {
 
   commandsInFlight.add(commandKey)
   try {
-    const localCode = command.payload.localCode
+    const localCode = normalizeLocalCode(command.payload.localCode)
     const response = await fetch(
       `${BACKEND_URL}/api/records/${encodeURIComponent(localCode)}/${requestPathByEvent[command.event]}`,
       {
@@ -421,8 +431,17 @@ const postCommand = async (command: PendingCommand) => {
     )
     if (index >= 0) pendingCommands.splice(index, 1)
   } catch (error) {
-    const localCode = command.payload.localCode
-    if (useGridStore.getState().localCode === localCode) {
+    const localCode = normalizeLocalCode(command.payload.localCode)
+    console.error(
+      `[station-sync] ${command.event} REST request failed for station ${localCode}:`,
+      error
+    )
+    if (
+      useGridStore.getState().localCode === localCode &&
+      pendingCommands.some(
+        (pendingCommand) => getCommandKey(pendingCommand) === commandKey
+      )
+    ) {
       const message = error instanceof Error ? error.message : 'Unknown network error.'
       useGridStore.setState({
         connectionError: `Unable to sync station update: ${message}`,
@@ -520,16 +539,53 @@ const getStationSocket = () => {
 
   stationSocket.on(
     'station_records',
-    (payload: { localCode?: string; records?: StationRecord[] }) => {
+    (payload: unknown) => {
       const state = useGridStore.getState()
+      const localCode = normalizeLocalCode(state.localCode)
+      let records: unknown
+
+      if (Array.isArray(payload)) {
+        if (
+          payload.some(
+            (record) =>
+              typeof record === 'object' &&
+              record !== null &&
+              'localCode' in record &&
+              normalizeLocalCode(record.localCode) !== localCode
+          )
+        ) {
+          return
+        }
+        records = payload
+      } else if (
+        typeof payload === 'object' &&
+        payload !== null &&
+        'localCode' in payload &&
+        normalizeLocalCode(payload.localCode) === localCode &&
+        'records' in payload
+      ) {
+        records = payload.records
+      } else {
+        return
+      }
+
+      if (Array.isArray(records)) applyServerRecords(localCode, records)
+    }
+  )
+
+  stationSocket.on(
+    'station_records_global',
+    (payload: { localCode?: string; records?: unknown }) => {
+      const state = useGridStore.getState()
+      const localCode = normalizeLocalCode(state.localCode)
       if (
-        payload.localCode !== state.localCode ||
+        normalizeLocalCode(payload.localCode) !== localCode ||
         !Array.isArray(payload.records)
       ) {
         return
       }
 
-      applyServerRecords(state.localCode, payload.records)
+      applyServerRecords(localCode, payload.records)
     }
   )
 
@@ -642,7 +698,8 @@ export const useGridStore = create<GridState>((set, get) => ({
   },
 
   createRequest: ({ linemanName, feederLine, issueMessage }) => {
-    const { localCode, validateLocalCode } = get()
+    const localCode = normalizeLocalCode(get().localCode)
+    const { validateLocalCode } = get()
     if (
       !validateLocalCode(localCode) ||
       !linemanName.trim() ||
@@ -657,6 +714,7 @@ export const useGridStore = create<GridState>((set, get) => ({
     const requestedAt = new Date().toISOString()
     const record: StationRecord = {
       id,
+      localCode,
       linemanName: linemanName.trim(),
       feederLine: feederLine.trim(),
       issueMessage: issueMessage.trim(),
@@ -668,14 +726,19 @@ export const useGridStore = create<GridState>((set, get) => ({
     const records = [record, ...get().records]
     set({ records, connectionError: null })
     persistRecords(localCode, records)
-    sendOrQueue('create_request', {
+    const requestPayload = {
+      id,
       localCode,
       requestId: id,
       linemanName: record.linemanName,
       feederLine: record.feederLine,
       issueMessage: record.issueMessage,
       requestedAt,
-    })
+    }
+    sendOrQueue('create_request', requestPayload)
+    const socket = getStationSocket()
+    if (!socket.connected) socket.connect()
+    socket.emit('create_request', requestPayload)
     return id
   },
 

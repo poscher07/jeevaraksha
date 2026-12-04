@@ -53,7 +53,7 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
 
-      - name: Enable JavaScript bundling for debug variant
+      - name: Use the standalone bundle for the debug variant
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -67,17 +67,31 @@ jobs:
 
           setting = re.compile(r"(?m)^\s*debuggableVariants\s*=.*$")
           if setting.search(contents):
-              contents = setting.sub("    debuggableVariants = []", contents, count=1)
+              contents = setting.sub('    debuggableVariants = ["debug"]', contents, count=1)
           else:
               insert_at = react_block.end()
-              contents = contents[:insert_at] + "\n    debuggableVariants = []" + contents[insert_at:]
+              contents = contents[:insert_at] + '\n    debuggableVariants = ["debug"]' + contents[insert_at:]
 
           build_gradle.write_text(contents)
           PY
 
+      - name: Generate standalone Android JavaScript bundle
+        run: |
+          mkdir -p android/app/src/main/assets
+          npx expo export:embed \
+            --platform android \
+            --dev false \
+            --entry-file node_modules/expo-router/entry.js \
+            --bytecode \
+            --bundle-output android/app/src/main/assets/index.android.bundle \
+            --assets-dest android/app/src/main/res
+
       - name: Build standalone debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug --stacktrace
+
+      - name: Verify the source JavaScript bundle was generated
+        run: test -s android/app/src/main/assets/index.android.bundle
 
       - name: Verify the JavaScript bundle is packaged
         run: |
