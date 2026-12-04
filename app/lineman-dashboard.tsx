@@ -25,12 +25,15 @@ export default function LineManDashboard() {
     isConnecting,
     connectionError,
     createRequest,
+    approveDisconnect,
+    rejectDisconnect,
     confirmCompletion,
     startBackgroundSync,
   } = useGridStore()
   const [feederLine, setFeederLine] = useState('')
   const [faultMessage, setFaultMessage] = useState('')
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
+  const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null)
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
 
@@ -176,9 +179,73 @@ export default function LineManDashboard() {
                   <Text style={styles.recordMeta}>
                     {new Date(record.disconnectProof.timestamp).toLocaleString()}
                   </Text>
+                  {record.status === 'DISCONNECTED_PENDING_APPROVAL' && (
+                    <View style={styles.approvalGate}>
+                      <AnimatedPressable
+                        style={styles.approveButton}
+                        onPress={() => {
+                          approveDisconnect(record.id)
+                          setRejectingRequestId(null)
+                        }}
+                      >
+                        <Text style={styles.gateButtonText}>✅ APPROVE PHOTO</Text>
+                      </AnimatedPressable>
+                      <AnimatedPressable
+                        style={styles.rejectButton}
+                        onPress={() =>
+                          setRejectingRequestId(
+                            rejectingRequestId === record.id ? null : record.id
+                          )
+                        }
+                      >
+                        <Text style={styles.gateButtonText}>❌ REJECT PHOTO</Text>
+                      </AnimatedPressable>
+                      {rejectingRequestId === record.id && (
+                        <View style={styles.rejectionReasons}>
+                          <AnimatedPressable
+                            style={styles.reasonButton}
+                            onPress={() => {
+                              rejectDisconnect(record.id, 'Wrong line disconnected')
+                              setRejectingRequestId(null)
+                            }}
+                          >
+                            <Text style={styles.reasonButtonText}>
+                              Wrong line disconnected
+                            </Text>
+                          </AnimatedPressable>
+                          <AnimatedPressable
+                            style={styles.reasonButton}
+                            onPress={() => {
+                              rejectDisconnect(
+                                record.id,
+                                'Image quality not satisfied'
+                              )
+                              setRejectingRequestId(null)
+                            }}
+                          >
+                            <Text style={styles.reasonButtonText}>
+                              Image quality not satisfied
+                            </Text>
+                          </AnimatedPressable>
+                        </View>
+                      )}
+                    </View>
+                  )}
                 </View>
               )}
-              {record.status === 'DISCONNECTED_VERIFIED' && (
+              {record.status === 'DISCONNECT_REJECTED' && (
+                <View style={styles.waitingCard}>
+                  <Text style={styles.waitingText}>
+                    Waiting for Power House to resend verified disconnect photo...
+                  </Text>
+                  {record.rejectionReason && (
+                    <Text style={styles.recordMeta}>
+                      Rejected: {record.rejectionReason}
+                    </Text>
+                  )}
+                </View>
+              )}
+              {record.status === 'DISCONNECTED_APPROVED' && (
                 <AnimatedPressable
                   style={styles.primaryButton}
                   onPress={() => setCameraRequestId(record.id)}
@@ -198,7 +265,12 @@ export default function LineManDashboard() {
         </AnimatedEntrance>
       )}
 
-      {cameraRequestId && (
+      {cameraRequestId &&
+        records.some(
+          (record) =>
+            record.id === cameraRequestId &&
+            record.status === 'DISCONNECTED_APPROVED'
+        ) && (
         <AnimatedEntrance>
         <CameraTagSendCard onSend={handleCompletionSend} />
         </AnimatedEntrance>
@@ -275,6 +347,42 @@ const styles = StyleSheet.create({
   recordText: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
   recordMeta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
   proofSection: { marginTop: 12 },
+  approvalGate: { marginTop: 14, gap: 8 },
+  approveButton: {
+    backgroundColor: '#059669',
+    padding: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+  },
+  rejectButton: {
+    backgroundColor: '#B91C1C',
+    padding: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  gateButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  rejectionReasons: { gap: 8, marginTop: 2 },
+  reasonButton: {
+    backgroundColor: '#7F1D1D',
+    padding: 12,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  reasonButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  waitingCard: {
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: '#7F1D1D',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  waitingText: { color: '#FEE2E2', fontSize: 14, fontWeight: '700' },
   proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',

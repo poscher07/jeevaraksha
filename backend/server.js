@@ -103,9 +103,24 @@ function createJeevaServer({
           throw new Error(`Invalid persisted record for station ${localCode}.`)
         }
         const requestedAt = requireTimestamp(record.requestedAt, 'requestedAt')
+        const status =
+          record.status === 'DISCONNECTED_VERIFIED'
+            ? 'DISCONNECTED_APPROVED'
+            : record.status
+        const disconnectProof =
+          record.disconnectProof &&
+          typeof record.disconnectProof === 'object' &&
+          record.disconnectProof.status === 'DISCONNECTED_VERIFIED'
+            ? {
+                ...record.disconnectProof,
+                status: 'DISCONNECTED_APPROVED',
+              }
+            : record.disconnectProof
         return {
           ...record,
           requestedAt,
+          status,
+          disconnectProof,
           dateLabel:
             typeof record.dateLabel === 'string' && record.dateLabel
               ? record.dateLabel
@@ -219,11 +234,21 @@ function createJeevaServer({
       return record
     }
 
-    const record = findRecord(localCode, payload.requestId)
+    const recordId = payload.recordId || payload.requestId
+    const record = findRecord(localCode, recordId)
     if (event === 'confirm_disconnect') {
-      if (record.disconnectProof) return record
-      if (record.status !== 'REQUESTED') {
-        throw new Error('Only requested work can be marked disconnected.')
+      if (
+        record.disconnectProof &&
+        record.status !== 'REQUESTED' &&
+        record.status !== 'DISCONNECT_REJECTED'
+      ) {
+        return record
+      }
+      if (
+        record.status !== 'REQUESTED' &&
+        record.status !== 'DISCONNECT_REJECTED'
+      ) {
+        throw new Error('Only requested or rejected work can be marked disconnected.')
       }
 
       const disconnectProof = {
@@ -236,12 +261,91 @@ function createJeevaServer({
           'powerHouseOperator',
           120
         ),
-        status: 'DISCONNECTED_VERIFIED',
+        status: 'DISCONNECTED_PENDING_APPROVAL',
       }
       const updatedRecord = {
         ...record,
         disconnectProof,
-        status: 'DISCONNECTED_VERIFIED',
+        status: 'DISCONNECTED_PENDING_APPROVAL',
+        rejectionReason: undefined,
+        rejectedAt: undefined,
+      }
+      saveRecords(
+        localCode,
+        getRecords(localCode).map((item) =>
+          item.id === record.id ? updatedRecord : item
+        )
+      )
+      return updatedRecord
+    }
+
+    if (event === 'approve_disconnect') {
+      if (
+        record.status === 'DISCONNECTED_APPROVED' ||
+        record.status === 'WORK_COMPLETED' ||
+        record.status === 'REENERGIZED'
+      ) {
+        return record
+      }
+      if (
+        record.status !== 'DISCONNECTED_PENDING_APPROVAL' ||
+        !record.disconnectProof
+      ) {
+        throw new Error('Only a pending disconnect photo can be approved.')
+      }
+
+      const updatedRecord = {
+        ...record,
+        disconnectProof: {
+          ...record.disconnectProof,
+          status: 'DISCONNECTED_APPROVED',
+        },
+        status: 'DISCONNECTED_APPROVED',
+      }
+      saveRecords(
+        localCode,
+        getRecords(localCode).map((item) =>
+          item.id === record.id ? updatedRecord : item
+        )
+      )
+      return updatedRecord
+    }
+
+    if (event === 'reject_disconnect') {
+      const rejectionReason = requireString(
+        payload.rejectionReason,
+        'rejectionReason',
+        500
+      )
+      if (
+        record.status === 'DISCONNECT_REJECTED' &&
+        record.rejectionReason === rejectionReason
+      ) {
+        return record
+      }
+      if (
+        record.status !== 'DISCONNECTED_PENDING_APPROVAL' ||
+        !record.disconnectProof
+      ) {
+        throw new Error('Only a pending disconnect photo can be rejected.')
+      }
+
+      const rejectedAt = payload.rejectedAt
+        ? requireTimestamp(payload.rejectedAt, 'rejectedAt')
+        : new Date().toISOString()
+      const rejectionHistory = Array.isArray(record.rejectionHistory)
+        ? record.rejectionHistory
+        : []
+      const updatedRecord = {
+        ...record,
+        disconnectProof: {
+          ...record.disconnectProof,
+          status: 'DISCONNECT_REJECTED',
+        },
+        status: 'DISCONNECT_REJECTED',
+        rejectionReason,
+        rejectedAt,
+        rejectionHistory: [...rejectionHistory, { reason: rejectionReason, rejectedAt }],
       }
       saveRecords(
         localCode,
@@ -254,8 +358,8 @@ function createJeevaServer({
 
     if (event === 'confirm_completion') {
       if (record.completionProof) return record
-      if (record.status !== 'DISCONNECTED_VERIFIED') {
-        throw new Error('Work must be verified disconnected before completion.')
+      if (record.status !== 'DISCONNECTED_APPROVED') {
+        throw new Error('The disconnect photo must be approved before completion.')
       }
 
       const completionProof = {
@@ -336,6 +440,8 @@ function createJeevaServer({
 
   app.post('/api/records/:localCode/request', handleRestAction('create_request'))
   app.post('/api/records/:localCode/disconnect', handleRestAction('confirm_disconnect'))
+  app.post('/api/records/:localCode/approve-disconnect', handleRestAction('approve_disconnect'))
+  app.post('/api/records/:localCode/reject-disconnect', handleRestAction('reject_disconnect'))
   app.post('/api/records/:localCode/complete', handleRestAction('confirm_completion'))
   app.post('/api/records/:localCode/reenergize', handleRestAction('reenergize_line'))
 
@@ -366,6 +472,20 @@ function createJeevaServer({
     socket.on('confirm_disconnect', (payload) => {
       handleStationEvent(socket, payload, (localCode) => {
         applyStationEvent(localCode, 'confirm_disconnect', payload)
+        broadcastRecords(localCode)
+      })
+    })
+
+    socket.on('approve_disconnect', (payload) => {
+      handleStationEvent(socket, payload, (localCode) => {
+        applyStationEvent(localCode, 'approve_disconnect', payload)
+        broadcastRecords(localCode)
+      })
+    })
+
+    socket.on('reject_disconnect', (payload) => {
+      handleStationEvent(socket, payload, (localCode) => {
+        applyStationEvent(localCode, 'reject_disconnect', payload)
         broadcastRecords(localCode)
       })
     })

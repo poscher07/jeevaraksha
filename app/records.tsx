@@ -10,7 +10,7 @@ import {
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useGridStore } from '../store/useGridStore'
-import type { SafetyProof } from '../store/useGridStore'
+import type { SafetyProof } from '../types/grid'
 import { generatePdfReport } from '../utils/generatePdfReport'
 
 function getRecordDateLabel(requestedAt: string, storedLabel: string) {
@@ -130,6 +130,34 @@ export default function RecordsScreen() {
               title="Lineman Completion Photo"
               proof={record.completionProof}
             />
+            {(record.rejectionHistory?.length || record.rejectionReason) && (
+              <View style={styles.rejectionHistory}>
+                <Text style={styles.rejectionHistoryTitle}>
+                  Disconnect photo rejection history
+                </Text>
+                {(record.rejectionHistory?.length
+                  ? record.rejectionHistory
+                  : [
+                      {
+                        reason: record.rejectionReason || 'No reason provided',
+                        rejectedAt: record.rejectedAt || '',
+                      },
+                    ]
+                ).map((rejection, index) => (
+                  <View
+                    key={`${record.id}-${rejection.rejectedAt}-${index}`}
+                    style={styles.rejectionEntry}
+                  >
+                    <Text style={styles.meta}>Reason: {rejection.reason}</Text>
+                    {!!rejection.rejectedAt && (
+                      <Text style={styles.meta}>
+                        Rejected: {new Date(rejection.rejectedAt).toLocaleString()}
+                      </Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         ))
       )}
@@ -176,6 +204,14 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
   },
+  rejectionHistory: {
+    borderTopWidth: 1,
+    borderTopColor: '#7F1D1D',
+    marginTop: 14,
+    paddingTop: 12,
+  },
+  rejectionHistoryTitle: { color: '#FCA5A5', fontSize: 14, fontWeight: '700' },
+  rejectionEntry: { marginTop: 6 },
   proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',

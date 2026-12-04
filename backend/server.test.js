@@ -79,9 +79,55 @@ test('station requests follow disconnect, completion, and re-energize states', a
     powerHouseOperator: 'Suresh Patel',
   })
   const disconnected = (await disconnectedRecords).records[0]
-  assert.equal(disconnected.status, 'DISCONNECTED_VERIFIED')
+  assert.equal(disconnected.status, 'DISCONNECTED_PENDING_APPROVAL')
   assert.equal(disconnected.disconnectProof.powerHouseOperator, 'Suresh Patel')
   assert.equal(disconnected.disconnectProof.photoUri, 'file:///power-house-proof.jpg')
+
+  const prematureCompletion = nextEvent(client, 'station_error')
+  client.emit('confirm_completion', {
+    localCode: '577201',
+    requestId: 'request-1',
+    photoBase64,
+    photoUri: 'file:///lineman-proof.jpg',
+    taggedMessage: 'Repair complete',
+    timestamp: '2026-12-03T00:02:00.000Z',
+  })
+  assert.match((await prematureCompletion).message, /must be approved/)
+
+  const rejectedRecords = nextEvent(client, 'station_records')
+  client.emit('reject_disconnect', {
+    localCode: '577201',
+    recordId: 'request-1',
+    rejectionReason: 'Wrong line disconnected',
+    rejectedAt: '2026-12-03T00:01:30.000Z',
+  })
+  const rejected = (await rejectedRecords).records[0]
+  assert.equal(rejected.status, 'DISCONNECT_REJECTED')
+  assert.equal(rejected.rejectionReason, 'Wrong line disconnected')
+  assert.equal(rejected.rejectionHistory.length, 1)
+
+  const resentRecords = nextEvent(client, 'station_records')
+  client.emit('confirm_disconnect', {
+    localCode: '577201',
+    requestId: 'request-1',
+    photoBase64,
+    photoUri: 'file:///power-house-proof-retake.jpg',
+    taggedMessage: 'Correct breaker opened and tagged',
+    timestamp: '2026-12-03T00:02:00.000Z',
+    powerHouseOperator: 'Suresh Patel',
+  })
+  const resent = (await resentRecords).records[0]
+  assert.equal(resent.status, 'DISCONNECTED_PENDING_APPROVAL')
+  assert.equal(resent.rejectionReason, undefined)
+  assert.equal(resent.rejectedAt, undefined)
+  assert.equal(resent.rejectionHistory.length, 1)
+
+  const approvedRecords = nextEvent(client, 'station_records')
+  client.emit('approve_disconnect', {
+    localCode: '577201',
+    recordId: 'request-1',
+  })
+  assert.equal((await approvedRecords).records[0].status, 'DISCONNECTED_APPROVED')
 
   const completedRecords = nextEvent(client, 'station_records')
   client.emit('confirm_completion', {
@@ -117,6 +163,39 @@ test('health endpoint responds with status ok', async (context) => {
   const response = await fetch(`http://127.0.0.1:${address.port}/health`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'ok' })
+})
+
+test('migrates legacy verified disconnects to the approved state', (context) => {
+  const filePath = path.join(os.tmpdir(), `jeevaraksha-legacy-${randomUUID()}.json`)
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({
+      '577201': [
+        {
+          id: 'legacy-request',
+          linemanName: 'Ramesh Kumar',
+          feederLine: 'F12',
+          issueMessage: 'Tree fallen on F12',
+          requestedAt: '2026-12-03T00:00:00.000Z',
+          status: 'DISCONNECTED_VERIFIED',
+          disconnectProof: {
+            photoBase64: 'data:image/jpeg;base64,dGVzdA==',
+            photoUri: 'file:///legacy-proof.jpg',
+            taggedMessage: 'Breaker opened',
+            timestamp: '2026-12-03T00:01:00.000Z',
+            powerHouseOperator: 'Suresh Patel',
+            status: 'DISCONNECTED_VERIFIED',
+          },
+        },
+      ],
+    }),
+    'utf8'
+  )
+
+  const service = createTestServer(context, filePath)
+  const migratedRecord = service.stationRecords.get('577201')[0]
+  assert.equal(migratedRecord.status, 'DISCONNECTED_APPROVED')
+  assert.equal(migratedRecord.disconnectProof.status, 'DISCONNECTED_APPROVED')
 })
 
 test('configures mobile-friendly Socket.IO and accepts larger JSON requests', async (context) => {
@@ -203,7 +282,61 @@ test('REST station routes sync records and accept photos larger than 8 MB', asyn
   )
   assert.equal(disconnectResponse.status, 200)
   const disconnectedRecords = (await disconnectBroadcast).records
+  assert.equal(disconnectedRecords[0].status, 'DISCONNECTED_PENDING_APPROVAL')
   assert.equal(disconnectedRecords[0].disconnectProof.photoBase64, largePhoto)
+
+  const rejectionBroadcast = nextEvent(client, 'station_records')
+  const rejectionResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/reject-disconnect`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        recordId: 'rest-request',
+        rejectionReason: 'Image quality not satisfied',
+        rejectedAt: '2026-12-03T00:01:30.000Z',
+      }),
+    }
+  )
+  assert.equal(rejectionResponse.status, 200)
+  const rejectedRecords = (await rejectionBroadcast).records
+  assert.equal(rejectedRecords[0].status, 'DISCONNECT_REJECTED')
+  assert.equal(rejectedRecords[0].rejectionReason, 'Image quality not satisfied')
+
+  const reuploadResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/disconnect`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'rest-request',
+        photoBase64: 'data:image/jpeg;base64,bmV3IHBob3Rv',
+        photoUri: 'file:///power-house-proof-retake.jpg',
+        taggedMessage: 'Correct breaker opened',
+        timestamp: '2026-12-03T00:02:00.000Z',
+        powerHouseOperator: 'Suresh Patel',
+      }),
+    }
+  )
+  assert.equal(reuploadResponse.status, 200)
+  const resentRecord = (await reuploadResponse.json()).records[0]
+  assert.equal(resentRecord.status, 'DISCONNECTED_PENDING_APPROVAL')
+  assert.equal(resentRecord.rejectionReason, undefined)
+  assert.equal(resentRecord.rejectionHistory.length, 1)
+
+  const approvalResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/approve-disconnect`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ recordId: 'rest-request' }),
+    }
+  )
+  assert.equal(approvalResponse.status, 200)
+  assert.equal(
+    (await approvalResponse.json()).records[0].status,
+    'DISCONNECTED_APPROVED'
+  )
 
   const completionResponse = await fetch(
     `http://127.0.0.1:${address.port}/api/records/577201/complete`,
@@ -237,6 +370,7 @@ test('REST station routes sync records and accept photos larger than 8 MB', asyn
   const records = (await recordsResponse.json()).records
   assert.equal(records[0].status, 'REENERGIZED')
   assert.equal(records[0].completionProof.taggedMessage, 'Repair complete')
+  assert.equal(records[0].rejectionHistory.length, 1)
 })
 
 test('rejects station codes that are not numeric strings', async (context) => {
@@ -309,6 +443,13 @@ test('records survive a backend restart and are returned newest first', async (c
     powerHouseOperator: 'Suresh Patel',
   })
   await disconnectedRecords
+
+  const approvedRecords = nextEvent(firstClient, 'station_records')
+  firstClient.emit('approve_disconnect', {
+    localCode: '577201',
+    recordId: 'saved-request',
+  })
+  await approvedRecords
 
   const completedRecords = nextEvent(firstClient, 'station_records')
   firstClient.emit('confirm_completion', {

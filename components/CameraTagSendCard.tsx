@@ -22,8 +22,10 @@ export interface ConfirmationCardData {
 
 export default function CameraTagSendCard({
   onSend,
+  sendLabel,
 }: {
   onSend: (data: ConfirmationCardData) => void
+  sendLabel?: string
 }) {
   const { name, role } = useGridStore()
   const [image, setImage] = useState<string | null>(null)
@@ -46,6 +48,9 @@ export default function CameraTagSendCard({
         return
       }
 
+      setImage(null)
+      setPhotoUri(null)
+      setPhotoBase64(null)
       const result = await ImagePicker.launchCameraAsync({
         quality: 0.85,
         base64: true,
@@ -135,7 +140,9 @@ export default function CameraTagSendCard({
       )}
 
       <AnimatedPressable style={styles.sendButton} onPress={handleSend}>
-        <Text style={styles.sendButtonText}>✅ CONFIRM & SEND</Text>
+        <Text style={styles.sendButtonText}>
+          {sendLabel || '✅ CONFIRM & SEND'}
+        </Text>
       </AnimatedPressable>
     </View>
   )

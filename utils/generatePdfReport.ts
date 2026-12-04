@@ -1,6 +1,6 @@
 import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
-import type { SafetyProof, StationRecord } from '../store/useGridStore'
+import type { SafetyProof, StationRecord } from '../types/grid'
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => {
@@ -19,19 +19,61 @@ const formatProof = (title: string, proof?: SafetyProof) => {
     return `<section><strong>${title}:</strong> Not submitted</section>`
   }
 
-  const photoUri = proof.photoBase64 || proof.photoUri
+  const photoUri =
+    (typeof proof.photoBase64 === 'string' && proof.photoBase64) ||
+    (typeof proof.photoUri === 'string' && proof.photoUri)
   const photo = photoUri
     ? `<img src="${escapeHtml(photoUri)}" alt="${title}" style="display:block;width:180px;height:auto;max-height:160px;object-fit:contain;margin:8px 0;" />`
     : ''
+  const taggedMessage =
+    typeof proof.taggedMessage === 'string'
+      ? proof.taggedMessage
+      : 'No confirmation message'
+  const proofTimestamp =
+    typeof proof.timestamp === 'string' &&
+    !Number.isNaN(Date.parse(proof.timestamp))
+      ? new Date(proof.timestamp).toLocaleString()
+      : 'Timestamp unavailable'
 
   return `
     <section style="width:48%;vertical-align:top;padding:8px;border:1px solid #CBD5E1;">
       <strong>${title}</strong>
       ${photo}
-      <p>${escapeHtml(proof.taggedMessage)}</p>
-      <p>${escapeHtml(new Date(proof.timestamp).toLocaleString())}</p>
+      <p>${escapeHtml(taggedMessage)}</p>
+      <p>${escapeHtml(proofTimestamp)}</p>
     </section>
   `
+}
+
+const formatRejectionHistory = (record: StationRecord) => {
+  const history =
+    record.rejectionHistory?.length
+      ? record.rejectionHistory
+      : record.rejectionReason
+        ? [
+            {
+              reason: record.rejectionReason,
+              rejectedAt: record.rejectedAt || '',
+            },
+          ]
+        : []
+  if (!history.length) return ''
+
+  const entries = history
+    .map((rejection) => {
+      const reason =
+        typeof rejection.reason === 'string'
+          ? rejection.reason
+          : 'No reason provided'
+      const rejectedAt =
+        typeof rejection.rejectedAt === 'string' &&
+        !Number.isNaN(Date.parse(rejection.rejectedAt))
+          ? new Date(rejection.rejectedAt).toLocaleString()
+          : 'Timestamp unavailable'
+      return `<li><strong>Reason:</strong> ${escapeHtml(reason)} <strong>Rejected:</strong> ${escapeHtml(rejectedAt)}</li>`
+    })
+    .join('')
+  return `<section><strong>Disconnect photo rejection history</strong><ul>${entries}</ul></section>`
 }
 
 export const generatePdfReport = async (
@@ -47,16 +89,32 @@ export const generatePdfReport = async (
             new Date(record.requestedAt).toLocaleDateString()
           const recordOperator =
             record.disconnectProof?.powerHouseOperator || operatorName
+          const rejectionHistory = formatRejectionHistory(record)
+          const feederLine =
+            typeof record.feederLine === 'string' ? record.feederLine : 'Unknown'
+          const linemanName =
+            typeof record.linemanName === 'string' ? record.linemanName : 'Unknown'
+          const issueMessage =
+            typeof record.issueMessage === 'string'
+              ? record.issueMessage
+              : 'No issue description'
+          const status =
+            typeof record.status === 'string' ? record.status : 'Unknown'
+          const requestedAt =
+            typeof record.requestedAt === 'string' &&
+            !Number.isNaN(Date.parse(record.requestedAt))
+              ? new Date(record.requestedAt).toLocaleString()
+              : 'Timestamp unavailable'
 
           return `
             <article style="page-break-inside:avoid;border-bottom:1px solid #CBD5E1;padding:12px 0;">
-              <h3>Line Number: ${escapeHtml(record.feederLine)} · ${escapeHtml(dateLabel)}</h3>
-              <p><strong>Lineman:</strong> ${escapeHtml(record.linemanName)}
+              <h3>Line Number: ${escapeHtml(feederLine)} · ${escapeHtml(dateLabel)}</h3>
+              <p><strong>Lineman:</strong> ${escapeHtml(linemanName)}
                 &nbsp; <strong>Operator:</strong> ${escapeHtml(recordOperator)}</p>
-              <p><strong>Issue:</strong> ${escapeHtml(record.issueMessage)}</p>
-              <p><strong>Status:</strong> ${escapeHtml(record.status)}
+              <p><strong>Issue:</strong> ${escapeHtml(issueMessage)}</p>
+              <p><strong>Status:</strong> ${escapeHtml(status)}
                 &nbsp; <strong>Requested:</strong>
-                ${escapeHtml(new Date(record.requestedAt).toLocaleString())}</p>
+                ${escapeHtml(requestedAt)}</p>
               ${
                 record.reenergizedAt
                   ? `<p><strong>Re-energized:</strong> ${escapeHtml(
@@ -74,6 +132,7 @@ export const generatePdfReport = async (
                   </td>
                 </tr>
               </table>
+              ${rejectionHistory}
             </article>
           `
         })

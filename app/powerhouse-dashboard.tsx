@@ -31,12 +31,17 @@ export default function PowerHouseDashboard() {
   const activeRecords = records.filter((record) => record.status !== 'REENERGIZED')
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
+  const rejectedRecord = records.find(
+    (record) => record.status === 'DISCONNECT_REJECTED'
+  )
+  const activeCameraRequestId = cameraRequestId || rejectedRecord?.id || null
 
-  const handleDisconnectSend = (data: ConfirmationCardData) => {
-    if (!cameraRequestId) return
-
+  const handleDisconnectSend = (
+    requestId: string,
+    data: ConfirmationCardData
+  ) => {
     confirmDisconnect(
-      cameraRequestId,
+      requestId,
       {
         photoBase64: data.photoBase64,
         photoUri: data.photoUri,
@@ -49,7 +54,7 @@ export default function PowerHouseDashboard() {
     Alert.alert(
       'Disconnect proof saved',
       isConnected
-        ? 'The lineman has been notified.'
+        ? 'Sent to Lineman — waiting for photo approval.'
         : 'Proof is saved locally and will sync after reconnecting.'
     )
   }
@@ -113,9 +118,49 @@ export default function PowerHouseDashboard() {
                 Requested {new Date(record.requestedAt).toLocaleString()}
               </Text>
               {record.disconnectProof && (
-                <Text style={styles.meta}>
-                  Disconnect proof: {record.disconnectProof.taggedMessage}
-                </Text>
+                <View style={styles.proofSection}>
+                  <Text style={styles.proofTitle}>Disconnect proof photo</Text>
+                  {(record.disconnectProof.photoBase64 ||
+                    record.disconnectProof.photoUri) && (
+                    <Image
+                      source={{
+                        uri:
+                          record.disconnectProof.photoBase64 ||
+                          record.disconnectProof.photoUri,
+                      }}
+                      style={styles.proofPhoto}
+                      resizeMode="cover"
+                    />
+                  )}
+                  <Text style={styles.value}>
+                    {record.disconnectProof.taggedMessage}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {new Date(record.disconnectProof.timestamp).toLocaleString()}
+                  </Text>
+                </View>
+              )}
+              {record.status === 'DISCONNECTED_PENDING_APPROVAL' && (
+                <View style={styles.pendingApprovalCard}>
+                  <Text style={styles.pendingApprovalText}>
+                    Sent to Lineman — Waiting for Lineman Photo Approval...
+                  </Text>
+                </View>
+              )}
+              {record.status === 'DISCONNECT_REJECTED' && (
+                <View style={styles.rejectionBanner}>
+                  <Text style={styles.rejectionTitle}>
+                    ⚠️ PHOTO REJECTED BY LINEMAN ({record.linemanName})
+                  </Text>
+                  <Text style={styles.rejectionReason}>
+                    Reason: {record.rejectionReason || 'No reason provided'}
+                  </Text>
+                  {record.rejectedAt && (
+                    <Text style={styles.rejectionReason}>
+                      Rejected {new Date(record.rejectedAt).toLocaleString()}
+                    </Text>
+                  )}
+                </View>
               )}
               {record.completionProof && (
                 <View style={styles.proofSection}>
@@ -170,9 +215,17 @@ export default function PowerHouseDashboard() {
       </View>
       </AnimatedEntrance>
 
-      {cameraRequestId && (
+      {activeCameraRequestId && (
         <AnimatedEntrance>
-        <CameraTagSendCard onSend={handleDisconnectSend} />
+        <CameraTagSendCard
+          onSend={(data) => handleDisconnectSend(activeCameraRequestId, data)}
+          sendLabel={
+            records.find((record) => record.id === activeCameraRequestId)?.status ===
+            'DISCONNECT_REJECTED'
+              ? '↻ RESEND VERIFIED DISCONNECT PHOTO'
+              : undefined
+          }
+        />
         </AnimatedEntrance>
       )}
     </ScrollView>
@@ -243,6 +296,25 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   confirmButtonText: { color: '#111827', fontSize: 14, fontWeight: '600' },
+  pendingApprovalCard: {
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: '#713F12',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  pendingApprovalText: { color: '#FEF3C7', fontSize: 14, fontWeight: '700' },
+  rejectionBanner: {
+    marginTop: 12,
+    padding: 14,
+    backgroundColor: '#7F1D1D',
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#FCA5A5',
+  },
+  rejectionTitle: { color: '#FEE2E2', fontSize: 15, fontWeight: '800' },
+  rejectionReason: { color: '#FFFFFF', fontSize: 14, marginTop: 8 },
   reenergizeButton: {
     backgroundColor: '#10B981',
     padding: 12,

@@ -2,43 +2,23 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { create } from 'zustand'
 import { io, type Socket } from 'socket.io-client'
 import { BACKEND_URL } from '../utils/config'
+import type {
+  CompletionProof,
+  DisconnectProof,
+  RecordStatus,
+  SafetyProof,
+  StationRecord,
+} from '../types/grid'
 
-export type RecordStatus =
-  | 'REQUESTED'
-  | 'DISCONNECTED_VERIFIED'
-  | 'WORK_COMPLETED'
-  | 'REENERGIZED'
-
-export interface SafetyProof {
-  photoBase64: string
-  photoUri: string
-  taggedMessage: string
-  timestamp: string
-  status?: 'DISCONNECTED_VERIFIED' | 'WORK_COMPLETED'
-}
-
-export interface DisconnectProof extends SafetyProof {
-  powerHouseOperator: string
-  status: 'DISCONNECTED_VERIFIED'
-}
-
-export interface CompletionProof extends SafetyProof {
-  status: 'WORK_COMPLETED'
-}
-
-export interface StationRecord {
-  id: string
-  linemanName: string
-  feederLine: string
-  issueMessage: string
-  requestedAt: string
-  dateLabel: string
-  status: RecordStatus
-  disconnectProof?: DisconnectProof
-  completionProof?: CompletionProof
-  reenergizedAt?: string
-  syncStatus?: 'SYNCED' | 'LOCAL_ONLY'
-}
+export type {
+  CompletionProof,
+  DisconnectProof,
+  LineRecord,
+  RecordStatus,
+  RejectionHistoryEntry,
+  SafetyProof,
+  StationRecord,
+} from '../types/grid'
 
 interface CreateRequestInput {
   linemanName: string
@@ -56,6 +36,8 @@ interface ProofInput {
 type StationEvent =
   | 'create_request'
   | 'confirm_disconnect'
+  | 'approve_disconnect'
+  | 'reject_disconnect'
   | 'confirm_completion'
   | 'reenergize_line'
 
@@ -84,6 +66,8 @@ interface GridState {
     proof: ProofInput,
     powerHouseOperator: string
   ) => void
+  approveDisconnect: (recordId: string) => void
+  rejectDisconnect: (recordId: string, rejectionReason: string) => void
   confirmCompletion: (requestId: string, proof: ProofInput) => void
   reenergizeLine: (requestId: string) => void
   clearActiveSession: () => void
@@ -111,9 +95,11 @@ const formatDateLabel = (timestamp: string) =>
 
 const statusRank: Record<RecordStatus, number> = {
   REQUESTED: 0,
-  DISCONNECTED_VERIFIED: 1,
-  WORK_COMPLETED: 2,
-  REENERGIZED: 3,
+  DISCONNECTED_PENDING_APPROVAL: 1,
+  DISCONNECT_REJECTED: 2,
+  DISCONNECTED_APPROVED: 3,
+  WORK_COMPLETED: 4,
+  REENERGIZED: 5,
 }
 
 const isRecordStatus = (value: unknown): value is RecordStatus =>
@@ -159,7 +145,51 @@ const isStationRecord = (value: unknown): value is StationRecord =>
       typeof value.disconnectProof.powerHouseOperator === 'string')) &&
   (!('completionProof' in value) ||
     value.completionProof === undefined ||
-    isSafetyProof(value.completionProof))
+    isSafetyProof(value.completionProof)) &&
+  (!('rejectionReason' in value) ||
+    value.rejectionReason === undefined ||
+    typeof value.rejectionReason === 'string') &&
+  (!('rejectedAt' in value) ||
+    value.rejectedAt === undefined ||
+    typeof value.rejectedAt === 'string') &&
+  (!('rejectionHistory' in value) ||
+    value.rejectionHistory === undefined ||
+    (Array.isArray(value.rejectionHistory) &&
+      value.rejectionHistory.every(
+        (entry) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          'reason' in entry &&
+          typeof entry.reason === 'string' &&
+          'rejectedAt' in entry &&
+          typeof entry.rejectedAt === 'string'
+      )))
+
+const normalizeLegacyRecord = (value: unknown) => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !('status' in value) ||
+    value.status !== 'DISCONNECTED_VERIFIED'
+  ) {
+    return value
+  }
+
+  const rawProof =
+    'disconnectProof' in value ? value.disconnectProof : undefined
+  const proof =
+    typeof rawProof === 'object' &&
+    rawProof !== null &&
+    !Array.isArray(rawProof)
+      ? { ...rawProof, status: 'DISCONNECTED_APPROVED' }
+      : rawProof
+  return {
+    ...value,
+    status: 'DISCONNECTED_APPROVED',
+    disconnectProof: proof,
+  }
+}
 
 const mergeRecords = (
   serverRecords: StationRecord[],
@@ -233,14 +263,15 @@ const restoreRecords = async (localCode: string) => {
   }
 
   const cachedRecords = parsedValue.map((value: unknown) => {
-    if (!isStationRecord(value)) {
+    const record = normalizeLegacyRecord(value)
+    if (!isStationRecord(record)) {
       throw new Error('A saved station record is missing required fields.')
     }
 
     return {
-      ...value,
-      dateLabel: value.dateLabel || formatDateLabel(value.requestedAt),
-      syncStatus: value.syncStatus || 'SYNCED',
+      ...record,
+      dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
+      syncStatus: record.syncStatus || 'SYNCED',
     }
   })
 
@@ -260,42 +291,71 @@ const joinConnectedStation = (localCode: string) => {
 const requestPathByEvent: Record<StationEvent, string> = {
   create_request: 'request',
   confirm_disconnect: 'disconnect',
+  approve_disconnect: 'approve-disconnect',
+  reject_disconnect: 'reject-disconnect',
   confirm_completion: 'complete',
   reenergize_line: 'reenergize',
 }
 
 const getCommandKey = ({ event, payload }: PendingCommand) =>
-  `${event}:${payload.localCode}:${payload.requestId}`
+  `${event}:${payload.localCode}:${payload.requestId || payload.recordId}`
 
 const applyServerRecords = (localCode: string, values: unknown) => {
-  if (!Array.isArray(values) || !values.every(isStationRecord)) {
+  if (!Array.isArray(values)) {
+    throw new Error('The station server returned an invalid records list.')
+  }
+  const normalizedValues = values.map(normalizeLegacyRecord)
+  if (!normalizedValues.every(isStationRecord)) {
     throw new Error('The station server returned an invalid records list.')
   }
 
-  const serverRecords = values.map((record) => ({
+  const serverRecords = normalizedValues.map((record) => ({
     ...record,
     dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
     syncStatus: 'SYNCED' as const,
   }))
   const serverRecordsById = new Map(serverRecords.map((record) => [record.id, record]))
+  const confirmedServerRecordIds = new Set<string>()
   for (let index = pendingCommands.length - 1; index >= 0; index -= 1) {
     const command = pendingCommands[index]
     if (command.payload.localCode !== localCode) continue
 
-    const record = serverRecordsById.get(command.payload.requestId)
+    const record = serverRecordsById.get(
+      command.payload.requestId || command.payload.recordId
+    )
     const actionIsSynced =
       record !== undefined &&
       (command.event === 'create_request' ||
-        (command.event === 'confirm_disconnect' && !!record.disconnectProof) ||
+        (command.event === 'confirm_disconnect' &&
+          !!record.disconnectProof &&
+          record.status !== 'DISCONNECT_REJECTED' &&
+          record.disconnectProof.photoBase64 === command.payload.photoBase64) ||
+        (command.event === 'approve_disconnect' &&
+          ['DISCONNECTED_APPROVED', 'WORK_COMPLETED', 'REENERGIZED'].includes(
+            record.status
+          )) ||
+        (command.event === 'reject_disconnect' &&
+          record.rejectionHistory?.some(
+            (entry) =>
+              entry.reason === command.payload.rejectionReason &&
+              entry.rejectedAt === command.payload.rejectedAt
+          )) ||
         (command.event === 'confirm_completion' && !!record.completionProof) ||
         (command.event === 'reenergize_line' && record.status === 'REENERGIZED'))
-    if (actionIsSynced) pendingCommands.splice(index, 1)
+    if (actionIsSynced) {
+      confirmedServerRecordIds.add(record.id)
+      pendingCommands.splice(index, 1)
+    }
   }
 
   const state = useGridStore.getState()
   if (state.localCode !== localCode) return
 
-  const records = mergeRecords(serverRecords, state.records)
+  const records = mergeRecords(serverRecords, state.records).map((record) =>
+    confirmedServerRecordIds.has(record.id)
+      ? serverRecordsById.get(record.id) || record
+      : record
+  )
   const hasPendingCommands = pendingCommands.some(
     (command) => command.payload.localCode === localCode
   )
@@ -468,12 +528,15 @@ const getStationSocket = () => {
 
 function updateLocalRecord(
   requestId: string,
-  allowedStatus: RecordStatus,
+  allowedStatus: RecordStatus | RecordStatus[],
   update: Partial<StationRecord>
 ) {
   const state = useGridStore.getState()
   const currentRecord = state.records.find((record) => record.id === requestId)
-  if (!currentRecord || currentRecord.status !== allowedStatus) {
+  const allowedStatuses = Array.isArray(allowedStatus)
+    ? allowedStatus
+    : [allowedStatus]
+  if (!currentRecord || !allowedStatuses.includes(currentRecord.status)) {
     useGridStore.setState({
       connectionError: 'This request is not in the correct state for that action.',
     })
@@ -609,11 +672,13 @@ export const useGridStore = create<GridState>((set, get) => ({
     const disconnectProof: DisconnectProof = {
       ...proof,
       powerHouseOperator: powerHouseOperator.trim(),
-      status: 'DISCONNECTED_VERIFIED',
+      status: 'DISCONNECTED_PENDING_APPROVAL',
     }
-    if (!updateLocalRecord(requestId, 'REQUESTED', {
+    if (!updateLocalRecord(requestId, ['REQUESTED', 'DISCONNECT_REJECTED'], {
       disconnectProof,
-      status: 'DISCONNECTED_VERIFIED',
+      status: 'DISCONNECTED_PENDING_APPROVAL',
+      rejectionReason: undefined,
+      rejectedAt: undefined,
     })) {
       return
     }
@@ -626,13 +691,75 @@ export const useGridStore = create<GridState>((set, get) => ({
     })
   },
 
+  approveDisconnect: (recordId) => {
+    const record = get().records.find((item) => item.id === recordId)
+    if (!record?.disconnectProof) {
+      set({ connectionError: 'A disconnect photo is required before approval.' })
+      return
+    }
+
+    if (!updateLocalRecord(recordId, 'DISCONNECTED_PENDING_APPROVAL', {
+      status: 'DISCONNECTED_APPROVED',
+      disconnectProof: {
+        ...record.disconnectProof,
+        status: 'DISCONNECTED_APPROVED',
+      },
+    })) {
+      return
+    }
+
+    sendOrQueue('approve_disconnect', {
+      localCode: get().localCode,
+      recordId,
+    })
+  },
+
+  rejectDisconnect: (recordId, rejectionReason) => {
+    const reason = rejectionReason.trim()
+    if (!reason || reason.length > 500) {
+      set({ connectionError: 'A valid photo rejection reason is required.' })
+      return
+    }
+
+    const record = get().records.find((item) => item.id === recordId)
+    if (!record?.disconnectProof) {
+      set({ connectionError: 'A disconnect photo is required before rejection.' })
+      return
+    }
+
+    const rejectedAt = new Date().toISOString()
+    const rejectionHistory = [
+      ...(record.rejectionHistory || []),
+      { reason, rejectedAt },
+    ]
+    if (!updateLocalRecord(recordId, 'DISCONNECTED_PENDING_APPROVAL', {
+      status: 'DISCONNECT_REJECTED',
+      disconnectProof: {
+        ...record.disconnectProof,
+        status: 'DISCONNECT_REJECTED',
+      },
+      rejectionReason: reason,
+      rejectedAt,
+      rejectionHistory,
+    })) {
+      return
+    }
+
+    sendOrQueue('reject_disconnect', {
+      localCode: get().localCode,
+      recordId,
+      rejectionReason: reason,
+      rejectedAt,
+    })
+  },
+
   confirmCompletion: (requestId, proof) => {
     const completionProof: CompletionProof = {
       ...proof,
       status: 'WORK_COMPLETED',
     }
     if (
-      !updateLocalRecord(requestId, 'DISCONNECTED_VERIFIED', {
+      !updateLocalRecord(requestId, 'DISCONNECTED_APPROVED', {
         completionProof,
         status: 'WORK_COMPLETED',
       })
