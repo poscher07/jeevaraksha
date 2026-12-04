@@ -85,6 +85,20 @@ const isNumericLocalCode = (code: string) => /^\d+$/.test(code)
 const getRecordCacheKey = (localCode: string) =>
   `@jeevaraksha_records_${localCode}`
 
+const parseJsonSafe = async (response: Response): Promise<unknown | null> => {
+  const contentType = response.headers.get('content-type')?.toLowerCase() || ''
+  const body = await response.text()
+  if (!contentType.includes('application/json') && !contentType.includes('+json')) {
+    return null
+  }
+
+  try {
+    return JSON.parse(body) as unknown
+  } catch {
+    return null
+  }
+}
+
 const formatDateLabel = (timestamp: string) =>
   new Date(timestamp).toLocaleDateString('en-US', {
     year: 'numeric',
@@ -381,7 +395,8 @@ const postCommand = async (command: PendingCommand) => {
         body: JSON.stringify(command.payload),
       }
     )
-    const result: unknown = await response.json()
+    const result = await parseJsonSafe(response)
+    if (result === null) return
     if (!response.ok) {
       const message =
         typeof result === 'object' &&
@@ -437,7 +452,8 @@ const syncStationRecords = async (localCode: string) => {
     const response = await fetch(
       `${BACKEND_URL}/api/records/${encodeURIComponent(localCode)}`
     )
-    const result: unknown = await response.json()
+    const result = await parseJsonSafe(response)
+    if (result === null) return
     if (!response.ok) {
       throw new Error(`Station server returned HTTP ${response.status}.`)
     }

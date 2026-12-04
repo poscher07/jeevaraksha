@@ -165,6 +165,24 @@ test('health endpoint responds with status ok', async (context) => {
   assert.deepEqual(await response.json(), { status: 'ok' })
 })
 
+test('unknown API routes return a JSON 404', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+
+  context.after(async () => {
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+
+  const response = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/unknown`
+  )
+  assert.equal(response.status, 404)
+  assert.match(response.headers.get('content-type') || '', /application\/json/)
+  assert.deepEqual(await response.json(), { error: 'Not found' })
+})
+
 test('migrates legacy verified disconnects to the approved state', (context) => {
   const filePath = path.join(os.tmpdir(), `jeevaraksha-legacy-${randomUUID()}.json`)
   fs.writeFileSync(

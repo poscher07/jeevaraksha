@@ -165,7 +165,7 @@ function createJeevaServer({
   const getRecords = (localCode) => sortRecords(stationRecords.get(localCode) || [])
 
   const broadcastRecords = (localCode) => {
-    io.to(localCode).emit('station_records', {
+    io.to(String(localCode)).emit('station_records', {
       localCode,
       records: getRecords(localCode),
     })
@@ -444,6 +444,9 @@ function createJeevaServer({
   app.post('/api/records/:localCode/reject-disconnect', handleRestAction('reject_disconnect'))
   app.post('/api/records/:localCode/complete', handleRestAction('confirm_completion'))
   app.post('/api/records/:localCode/reenergize', handleRestAction('reenergize_line'))
+  app.use('/api', (_request, response) => {
+    response.status(404).json({ error: 'Not found' })
+  })
 
   io.on('connection', (socket) => {
     socket.on('join_station', (payload) => {
