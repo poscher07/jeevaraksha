@@ -237,6 +237,67 @@ test('create requests reach station clients before the sender joins a room', asy
   assert.equal(service.stationRecords.get('577201').length, 2)
 })
 
+test('disconnect photos accept id aliases and only reconcile unambiguous active tickets', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+
+  context.after(async () => {
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+
+  const post = (action, body) =>
+    fetch(`http://127.0.0.1:${address.port}/api/records/577201/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const createRequest = async (id) => {
+    const response = await post('request', {
+      id,
+      linemanName: 'Automated Sync Test',
+      feederLine: 'TEST-NO-OP',
+      issueMessage: 'Automated photo sync test; no field action required.',
+    })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  const disconnect = (id) =>
+    post('disconnect', {
+      id,
+      photoBase64: 'data:image/jpeg;base64,dGVzdA==',
+      photoUri: 'file:///test-proof.jpg',
+      taggedMessage: 'Automated photo sync test; no field action required.',
+      timestamp: new Date().toISOString(),
+      powerHouseOperator: 'Automated Sync Test',
+    })
+
+  await createRequest('photo-alias-request')
+  const aliasResponse = await disconnect('photo-alias-request')
+  assert.equal(aliasResponse.status, 200)
+  const aliasResult = await aliasResponse.json()
+  assert.equal(aliasResult.record.id, 'photo-alias-request')
+  assert.equal(aliasResult.record.status, 'DISCONNECTED_PENDING_APPROVAL')
+  assert.equal(
+    aliasResult.record.disconnectProof.photoBase64,
+    'data:image/jpeg;base64,dGVzdA=='
+  )
+
+  await createRequest('photo-fallback-request')
+  const fallbackResponse = await disconnect('stale-request-id')
+  assert.equal(fallbackResponse.status, 200)
+  const fallbackResult = await fallbackResponse.json()
+  assert.equal(fallbackResult.record.id, 'photo-fallback-request')
+  assert.equal(fallbackResult.record.status, 'DISCONNECTED_PENDING_APPROVAL')
+
+  await createRequest('another-active-request')
+  await createRequest('second-active-request')
+  const ambiguousResponse = await disconnect('unknown-request-id')
+  assert.equal(ambiguousResponse.status, 400)
+  assert.match((await ambiguousResponse.json()).message, /multiple active tickets/)
+})
+
 test('health endpoint responds with status ok', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')

@@ -339,7 +339,6 @@ const applyServerRecords = (localCode: string, values: unknown) => {
     syncStatus: 'SYNCED' as const,
   }))
   const serverRecordsById = new Map(serverRecords.map((record) => [record.id, record]))
-  const confirmedServerRecordIds = new Set<string>()
   for (let index = pendingCommands.length - 1; index >= 0; index -= 1) {
     const command = pendingCommands[index]
     if (command.payload.localCode !== localCode) continue
@@ -367,7 +366,6 @@ const applyServerRecords = (localCode: string, values: unknown) => {
         (command.event === 'confirm_completion' && !!record.completionProof) ||
         (command.event === 'reenergize_line' && record.status === 'REENERGIZED'))
     if (actionIsSynced) {
-      confirmedServerRecordIds.add(record.id)
       pendingCommands.splice(index, 1)
     }
   }
@@ -375,10 +373,12 @@ const applyServerRecords = (localCode: string, values: unknown) => {
   const state = useGridStore.getState()
   if (state.localCode !== localCode) return
 
-  const records = mergeRecords(serverRecords, state.records).map((record) =>
-    confirmedServerRecordIds.has(record.id)
-      ? serverRecordsById.get(record.id) || record
-      : record
+  const localOnlyRecords = state.records.filter(
+    (record) =>
+      record.syncStatus === 'LOCAL_ONLY' && !serverRecordsById.has(record.id)
+  )
+  const records = [...serverRecords, ...localOnlyRecords].sort(
+    (left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt)
   )
   const hasPendingCommands = pendingCommands.some(
     (command) => command.payload.localCode === localCode
@@ -443,6 +443,7 @@ const postCommand = async (command: PendingCommand) => {
       )
     ) {
       const message = error instanceof Error ? error.message : 'Unknown network error.'
+      console.error(`[Station sync] ${command.event} REST update failed`, error)
       useGridStore.setState({
         connectionError: `Unable to sync station update: ${message}`,
       })
@@ -596,6 +597,20 @@ const getStationSocket = () => {
   })
 
   return stationSocket
+}
+
+const emitStationCommand = (
+  event: StationEvent,
+  payload: Record<string, string>
+) => {
+  const socket = getStationSocket()
+  if (socket.connected) {
+    socket.emit(event, payload)
+    return
+  }
+
+  socket.once('connect', () => socket.emit(event, payload))
+  socket.connect()
 }
 
 function updateLocalRecord(
@@ -764,6 +779,16 @@ export const useGridStore = create<GridState>((set, get) => ({
 
     sendOrQueue('confirm_disconnect', {
       localCode: get().localCode,
+      id: requestId,
+      recordId: requestId,
+      requestId,
+      ...proof,
+      powerHouseOperator: disconnectProof.powerHouseOperator,
+    })
+    emitStationCommand('confirm_disconnect', {
+      localCode: get().localCode,
+      id: requestId,
+      recordId: requestId,
       requestId,
       ...proof,
       powerHouseOperator: disconnectProof.powerHouseOperator,
@@ -848,6 +873,15 @@ export const useGridStore = create<GridState>((set, get) => ({
 
     sendOrQueue('confirm_completion', {
       localCode: get().localCode,
+      id: requestId,
+      recordId: requestId,
+      requestId,
+      ...proof,
+    })
+    emitStationCommand('confirm_completion', {
+      localCode: get().localCode,
+      id: requestId,
+      recordId: requestId,
       requestId,
       ...proof,
     })

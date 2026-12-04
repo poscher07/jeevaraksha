@@ -209,6 +209,30 @@ function createJeevaServer({
     return record
   }
 
+  const findDisconnectRecord = (localCode, requestId) => {
+    const id = typeof requestId === 'string' ? requestId.trim() : ''
+    const exactMatch = id
+      ? getRecords(localCode).find((record) => record.id === id)
+      : undefined
+    if (exactMatch) return exactMatch
+
+    const activeRecords = getRecords(localCode).filter((record) =>
+      ['REQUESTED', 'DISCONNECT_REJECTED'].includes(record.status)
+    )
+    if (activeRecords.length === 1) {
+      console.warn(
+        `[DISCONNECT PHOTO ID MISMATCH] code=${localCode} using sole active ticket`
+      )
+      return activeRecords[0]
+    }
+    if (activeRecords.length > 1) {
+      throw new Error(
+        'Disconnect ticket ID did not match; multiple active tickets exist for this station.'
+      )
+    }
+    throw new Error('Request was not found for this station.')
+  }
+
   const handleStationEvent = (socket, payload, action) => {
     try {
       const localCode = requireJoinedStation(socket, payload)
@@ -223,6 +247,7 @@ function createJeevaServer({
 
   const applyStationEvent = (localCode, event, payload) => {
     localCode = normalizeLocalCode(localCode)
+    const cleanCode = localCode
     if (event === 'create_request') {
       const requestId = payload.id || payload.requestId
         ? requireString(payload.id || payload.requestId, 'id', 128)
@@ -251,8 +276,18 @@ function createJeevaServer({
       return record
     }
 
-    const recordId = payload.recordId || payload.requestId
-    const record = findRecord(localCode, recordId)
+    if (event === 'confirm_disconnect') {
+      const photoBase64 = payload.photoBase64
+      console.log(
+        `[DISCONNECT PHOTO RECEIVED] code=${cleanCode} base64Length=${photoBase64?.length || 0}`
+      )
+    }
+
+    const recordId = payload.recordId || payload.id || payload.requestId
+    const record =
+      event === 'confirm_disconnect'
+        ? findDisconnectRecord(localCode, recordId)
+        : findRecord(localCode, recordId)
     if (event === 'confirm_disconnect') {
       if (
         record.disconnectProof &&

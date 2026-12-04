@@ -8,6 +8,7 @@ import {
   Alert,
 } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
+import * as FileSystem from 'expo-file-system/legacy'
 import { useGridStore } from '../store/useGridStore'
 import { AnimatedPressable } from './AnimatedFeedback'
 
@@ -57,19 +58,28 @@ export default function CameraTagSendCard({
       })
       const asset = result.canceled ? undefined : result.assets?.[0]
       if (asset) {
-        if (!asset.base64) {
-          Alert.alert('Photo unavailable', 'The camera did not return image data. Please try again.')
-          return
+        const base64 =
+          asset.base64?.trim() ||
+          (
+            await FileSystem.readAsStringAsync(asset.uri, {
+              encoding: FileSystem.EncodingType.Base64,
+            })
+          ).trim()
+        const imageBytes = base64
+          .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')
+          .replace(/\s/g, '')
+        if (!imageBytes) {
+          throw new Error('The captured photo contained no image data.')
         }
 
-        const photoDataUri = `data:image/jpeg;base64,${asset.base64}`
+        const photoDataUri = `data:image/jpeg;base64,${imageBytes}`
         setImage(photoDataUri)
         setPhotoUri(asset.uri)
         setPhotoBase64(photoDataUri)
       }
     } catch (error) {
       Alert.alert(
-        'Unable to open camera',
+        'Unable to read photo',
         error instanceof Error ? error.message : 'Please try again.'
       )
     }

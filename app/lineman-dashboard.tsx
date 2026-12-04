@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
   proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',
-    height: 180,
+    height: 220,
     borderRadius: 8,
     marginTop: 8,
   },
