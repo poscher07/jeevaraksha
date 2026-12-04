@@ -27,6 +27,7 @@ export default function CameraTagSendCard({
 }) {
   const { name, role } = useGridStore()
   const [image, setImage] = useState<string | null>(null)
+  const [photoUri, setPhotoUri] = useState<string | null>(null)
   const [photoBase64, setPhotoBase64] = useState<string | null>(null)
   const [message, setMessage] = useState<string>('')
   const [quickTags, setQuickTags] = useState<string[]>([])
@@ -46,17 +47,20 @@ export default function CameraTagSendCard({
       }
 
       const result = await ImagePicker.launchCameraAsync({
-        quality: 0.6,
+        quality: 0.85,
         base64: true,
       })
       const asset = result.canceled ? undefined : result.assets?.[0]
       if (asset) {
-        setImage(asset.uri)
-        const base64 = asset.base64
-        const mimeType = asset.mimeType || 'image/jpeg'
-        setPhotoBase64(
-          base64 ? `data:${mimeType};base64,${base64}` : null
-        )
+        if (!asset.base64) {
+          Alert.alert('Photo unavailable', 'The camera did not return image data. Please try again.')
+          return
+        }
+
+        const photoDataUri = `data:image/jpeg;base64,${asset.base64}`
+        setImage(photoDataUri)
+        setPhotoUri(asset.uri)
+        setPhotoBase64(photoDataUri)
       }
     } catch (error) {
       Alert.alert(
@@ -71,12 +75,12 @@ export default function CameraTagSendCard({
       Alert.alert('Message required', 'Please enter a tagged message')
       return
     }
-    if (!image || !photoBase64) {
+    if (!image || !photoUri || !photoBase64) {
       Alert.alert('Image required', 'Please capture a photo before sending.')
       return
     }
     const data: ConfirmationCardData = {
-      photoUri: image,
+      photoUri,
       photoBase64,
       message: message.trim(),
       timestamp: new Date().toISOString(),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Alert,
   Image,
@@ -26,10 +26,13 @@ export default function LineManDashboard() {
     connectionError,
     createRequest,
     confirmCompletion,
+    startBackgroundSync,
   } = useGridStore()
   const [feederLine, setFeederLine] = useState('')
   const [faultMessage, setFaultMessage] = useState('')
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
+
+  useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
 
   const myRecords = records.filter(
     (record) =>

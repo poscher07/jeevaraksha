@@ -77,6 +77,7 @@ interface GridState {
   setLocalCode: (code: string) => void
   joinStation: () => boolean
   reconnectStation: () => void
+  startBackgroundSync: () => () => void
   createRequest: (input: CreateRequestInput) => string | null
   confirmDisconnect: (
     requestId: string,
@@ -93,6 +94,8 @@ interface GridState {
 let stationSocket: Socket | null = null
 const pendingCommands: PendingCommand[] = []
 const recordCacheWrites = new Map<string, Promise<void>>()
+const commandsInFlight = new Set<string>()
+const syncsInFlight = new Set<string>()
 
 const isNumericLocalCode = (code: string) => /^\d+$/.test(code)
 const getRecordCacheKey = (localCode: string) =>
@@ -182,11 +185,33 @@ const mergeRecords = (
 
 const persistRecords = (localCode: string, records: StationRecord[]) => {
   const key = getRecordCacheKey(localCode)
-  const serializedRecords = JSON.stringify(records)
   const previousWrite = recordCacheWrites.get(localCode) || Promise.resolve()
-  const write = previousWrite
-    .catch(() => undefined)
-    .then(() => AsyncStorage.setItem(key, serializedRecords))
+  const write = previousWrite.catch(() => undefined).then(async () => {
+    const stripPhotoData = (record: StationRecord) => ({
+      ...record,
+      disconnectProof: record.disconnectProof
+        ? { ...record.disconnectProof, photoBase64: '' }
+        : undefined,
+      completionProof: record.completionProof
+        ? { ...record.completionProof, photoBase64: '' }
+        : undefined,
+    })
+    const cacheAttempts = [
+      records.map((record, index) => (index === 0 ? record : stripPhotoData(record))),
+      records.map(stripPhotoData),
+    ]
+    let lastError: unknown
+    for (const cacheRecords of cacheAttempts) {
+      try {
+        await AsyncStorage.setItem(key, JSON.stringify(cacheRecords))
+        return
+      } catch (error) {
+        lastError = error
+      }
+    }
+
+    throw lastError
+  })
 
   recordCacheWrites.set(localCode, write)
   void write.catch((error: unknown) => {
@@ -227,24 +252,153 @@ const restoreRecords = async (localCode: string) => {
   persistRecords(localCode, records)
 }
 
-const flushPendingCommands = (localCode: string) => {
-  if (!stationSocket?.connected) return
-
-  const readyCommands = pendingCommands.filter(
-    (command) => command.payload.localCode === localCode
-  )
-  for (let index = pendingCommands.length - 1; index >= 0; index -= 1) {
-    if (pendingCommands[index].payload.localCode === localCode) {
-      pendingCommands.splice(index, 1)
-    }
-  }
-  readyCommands.forEach(({ event, payload }) => stationSocket?.emit(event, payload))
-}
-
 const joinConnectedStation = (localCode: string) => {
   if (!stationSocket?.connected) return
   stationSocket.emit('join_station', { localCode })
-  flushPendingCommands(localCode)
+}
+
+const requestPathByEvent: Record<StationEvent, string> = {
+  create_request: 'request',
+  confirm_disconnect: 'disconnect',
+  confirm_completion: 'complete',
+  reenergize_line: 'reenergize',
+}
+
+const getCommandKey = ({ event, payload }: PendingCommand) =>
+  `${event}:${payload.localCode}:${payload.requestId}`
+
+const applyServerRecords = (localCode: string, values: unknown) => {
+  if (!Array.isArray(values) || !values.every(isStationRecord)) {
+    throw new Error('The station server returned an invalid records list.')
+  }
+
+  const serverRecords = values.map((record) => ({
+    ...record,
+    dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
+    syncStatus: 'SYNCED' as const,
+  }))
+  const serverRecordsById = new Map(serverRecords.map((record) => [record.id, record]))
+  for (let index = pendingCommands.length - 1; index >= 0; index -= 1) {
+    const command = pendingCommands[index]
+    if (command.payload.localCode !== localCode) continue
+
+    const record = serverRecordsById.get(command.payload.requestId)
+    const actionIsSynced =
+      record !== undefined &&
+      (command.event === 'create_request' ||
+        (command.event === 'confirm_disconnect' && !!record.disconnectProof) ||
+        (command.event === 'confirm_completion' && !!record.completionProof) ||
+        (command.event === 'reenergize_line' && record.status === 'REENERGIZED'))
+    if (actionIsSynced) pendingCommands.splice(index, 1)
+  }
+
+  const state = useGridStore.getState()
+  if (state.localCode !== localCode) return
+
+  const records = mergeRecords(serverRecords, state.records)
+  const hasPendingCommands = pendingCommands.some(
+    (command) => command.payload.localCode === localCode
+  )
+  useGridStore.setState({
+    records,
+    connectionError: hasPendingCommands ? state.connectionError : null,
+  })
+  persistRecords(localCode, records)
+}
+
+const postCommand = async (command: PendingCommand) => {
+  const commandKey = getCommandKey(command)
+  if (commandsInFlight.has(commandKey)) return
+
+  commandsInFlight.add(commandKey)
+  try {
+    const localCode = command.payload.localCode
+    const response = await fetch(
+      `${BACKEND_URL}/api/records/${encodeURIComponent(localCode)}/${requestPathByEvent[command.event]}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(command.payload),
+      }
+    )
+    const result: unknown = await response.json()
+    if (!response.ok) {
+      const message =
+        typeof result === 'object' &&
+        result !== null &&
+        'message' in result &&
+        typeof result.message === 'string'
+          ? result.message
+          : `Station server returned HTTP ${response.status}.`
+      throw new Error(message)
+    }
+    if (
+      typeof result !== 'object' ||
+      result === null ||
+      !('records' in result)
+    ) {
+      throw new Error('The station server returned an invalid update response.')
+    }
+
+    applyServerRecords(localCode, result.records)
+    const index = pendingCommands.findIndex(
+      (pendingCommand) => getCommandKey(pendingCommand) === commandKey
+    )
+    if (index >= 0) pendingCommands.splice(index, 1)
+  } catch (error) {
+    const localCode = command.payload.localCode
+    if (useGridStore.getState().localCode === localCode) {
+      const message = error instanceof Error ? error.message : 'Unknown network error.'
+      useGridStore.setState({
+        connectionError: `Unable to sync station update: ${message}`,
+      })
+    }
+  } finally {
+    commandsInFlight.delete(commandKey)
+  }
+}
+
+const sendOrQueue = (event: StationEvent, payload: Record<string, string>) => {
+  const command = { event, payload }
+  const commandKey = getCommandKey(command)
+  if (!pendingCommands.some((pendingCommand) => getCommandKey(pendingCommand) === commandKey)) {
+    pendingCommands.push(command)
+  }
+  void postCommand(command)
+}
+
+const syncStationRecords = async (localCode: string) => {
+  if (!isNumericLocalCode(localCode) || syncsInFlight.has(localCode)) return
+  syncsInFlight.add(localCode)
+  try {
+    for (const command of [...pendingCommands]) {
+      if (command.payload.localCode === localCode) await postCommand(command)
+    }
+    const response = await fetch(
+      `${BACKEND_URL}/api/records/${encodeURIComponent(localCode)}`
+    )
+    const result: unknown = await response.json()
+    if (!response.ok) {
+      throw new Error(`Station server returned HTTP ${response.status}.`)
+    }
+    if (
+      typeof result !== 'object' ||
+      result === null ||
+      !('records' in result)
+    ) {
+      throw new Error('The station server returned an invalid records response.')
+    }
+    applyServerRecords(localCode, result.records)
+  } catch (error) {
+    if (useGridStore.getState().localCode === localCode) {
+      const message = error instanceof Error ? error.message : 'Unknown network error.'
+      useGridStore.setState({
+        connectionError: `Unable to refresh station records: ${message}`,
+      })
+    }
+  } finally {
+    syncsInFlight.delete(localCode)
+  }
 }
 
 const getStationSocket = () => {
@@ -299,17 +453,7 @@ const getStationSocket = () => {
         return
       }
 
-      const serverRecords = payload.records.map((record) => ({
-        ...record,
-        dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
-        syncStatus: 'SYNCED' as const,
-      }))
-      const records = mergeRecords(serverRecords, state.records)
-      useGridStore.setState({
-        records,
-        connectionError: null,
-      })
-      persistRecords(state.localCode, records)
+      applyServerRecords(state.localCode, payload.records)
     }
   )
 
@@ -320,18 +464,6 @@ const getStationSocket = () => {
   })
 
   return stationSocket
-}
-
-const sendOrQueue = (event: StationEvent, payload: Record<string, string>) => {
-  const socket = getStationSocket()
-  if (socket.connected) {
-    socket.emit(event, payload)
-    return
-  }
-
-  pendingCommands.push({ event, payload })
-  useGridStore.setState({ isConnected: false, isConnecting: true })
-  socket.connect()
 }
 
 function updateLocalRecord(
@@ -417,6 +549,17 @@ export const useGridStore = create<GridState>((set, get) => ({
 
     set({ isConnected: false, isConnecting: true, connectionError: null })
     socket.connect()
+  },
+
+  startBackgroundSync: () => {
+    const localCode = get().localCode
+    if (!isNumericLocalCode(localCode)) return () => undefined
+
+    void syncStationRecords(localCode)
+    const interval = setInterval(() => {
+      if (get().localCode === localCode) void syncStationRecords(localCode)
+    }, 3000)
+    return () => clearInterval(interval)
   },
 
   createRequest: ({ linemanName, feederLine, issueMessage }) => {

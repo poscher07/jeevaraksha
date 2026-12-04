@@ -129,7 +129,7 @@ test('configures mobile-friendly Socket.IO and accepts larger JSON requests', as
     await new Promise((resolve) => service.io.close(resolve))
   })
 
-  assert.equal(service.io.engine.opts.maxHttpBufferSize, 1e7)
+  assert.equal(service.io.engine.opts.maxHttpBufferSize, 1e8)
   assert.equal(service.io.engine.opts.pingTimeout, 60000)
   assert.equal(service.io.engine.opts.pingInterval, 25000)
   assert.deepEqual(service.io.engine.opts.transports, ['polling', 'websocket'])
@@ -141,6 +141,102 @@ test('configures mobile-friendly Socket.IO and accepts larger JSON requests', as
     body: JSON.stringify({ payload: 'x'.repeat(1_100_000) }),
   })
   assert.equal(response.status, 404)
+})
+
+test('REST station routes sync records and accept photos larger than 8 MB', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+  const client = createClient(`http://127.0.0.1:${address.port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+  })
+
+  context.after(async () => {
+    client.disconnect()
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+  await new Promise((resolve, reject) => {
+    client.once('connect', resolve)
+    client.once('connect_error', reject)
+  })
+
+  const joined = nextEvent(client, 'station_records')
+  client.emit('join_station', { localCode: '577201' })
+  await joined
+
+  const requestCreated = nextEvent(client, 'station_records')
+  const createdResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/request`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'rest-request',
+        linemanName: 'Anita Rao',
+        feederLine: 'F10',
+        issueMessage: 'Branch near conductor',
+        requestedAt: '2026-12-03T00:00:00.000Z',
+      }),
+    }
+  )
+  assert.equal(createdResponse.status, 200)
+  assert.equal((await requestCreated).records[0].id, 'rest-request')
+
+  const largePhoto = `data:image/jpeg;base64,${'a'.repeat(9 * 1024 * 1024)}`
+  const disconnectBroadcast = nextEvent(client, 'station_records')
+  const disconnectResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/disconnect`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'rest-request',
+        photoBase64: largePhoto,
+        photoUri: 'file:///power-house-proof.jpg',
+        taggedMessage: 'Breaker opened and tagged',
+        timestamp: '2026-12-03T00:01:00.000Z',
+        powerHouseOperator: 'Suresh Patel',
+      }),
+    }
+  )
+  assert.equal(disconnectResponse.status, 200)
+  const disconnectedRecords = (await disconnectBroadcast).records
+  assert.equal(disconnectedRecords[0].disconnectProof.photoBase64, largePhoto)
+
+  const completionResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/complete`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        requestId: 'rest-request',
+        photoBase64: 'data:image/jpeg;base64,dGVzdA==',
+        photoUri: 'file:///lineman-proof.jpg',
+        taggedMessage: 'Repair complete',
+        timestamp: '2026-12-03T00:02:00.000Z',
+      }),
+    }
+  )
+  assert.equal(completionResponse.status, 200)
+
+  const reenergizeResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201/reenergize`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestId: 'rest-request' }),
+    }
+  )
+  assert.equal(reenergizeResponse.status, 200)
+
+  const recordsResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/records/577201`
+  )
+  const records = (await recordsResponse.json()).records
+  assert.equal(records[0].status, 'REENERGIZED')
+  assert.equal(records[0].completionProof.taggedMessage, 'Repair complete')
 })
 
 test('rejects station codes that are not numeric strings', async (context) => {

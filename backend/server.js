@@ -8,7 +8,6 @@ const { Server } = require('socket.io')
 
 const LOCAL_CODE_PATTERN = /^\d+$/
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
-const MAX_PHOTO_BASE64_LENGTH = 8 * 1024 * 1024
 
 function requireString(value, label, maxLength) {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > maxLength) {
@@ -31,10 +30,9 @@ function requirePhotoDataUri(value) {
   if (
     typeof value !== 'string' ||
     value.length === 0 ||
-    value.length > MAX_PHOTO_BASE64_LENGTH ||
     !/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
   ) {
-    throw new Error('photoBase64 must be a valid image data URI smaller than 8 MB.')
+    throw new Error('photoBase64 must be a valid image data URI.')
   }
 
   return value
@@ -61,7 +59,8 @@ function createJeevaServer({
 } = {}) {
   const app = express()
   app.use(cors({ origin: '*' }))
-  app.use(express.json({ limit: '10mb' }))
+  app.use(express.json({ limit: '100mb' }))
+  app.use(express.urlencoded({ limit: '100mb', extended: true }))
   app.get('/health', (_request, response) => {
     response.json({ status: 'ok' })
   })
@@ -73,7 +72,7 @@ function createJeevaServer({
       methods: ['GET', 'POST'],
     },
     transports: ['polling', 'websocket'],
-    maxHttpBufferSize: 1e7,
+    maxHttpBufferSize: 1e8,
     pingTimeout: 60000,
     pingInterval: 25000,
   })
@@ -192,6 +191,154 @@ function createJeevaServer({
     }
   }
 
+  const applyStationEvent = (localCode, event, payload) => {
+    if (event === 'create_request') {
+      const requestId = payload.requestId
+        ? requireString(payload.requestId, 'requestId', 128)
+        : randomUUID()
+      if (!REQUEST_ID_PATTERN.test(requestId)) {
+        throw new Error('requestId contains unsupported characters.')
+      }
+
+      const existing = getRecords(localCode).find((record) => record.id === requestId)
+      if (existing) return existing
+
+      const requestedAt = payload.requestedAt
+        ? requireTimestamp(payload.requestedAt, 'requestedAt')
+        : new Date().toISOString()
+      const record = {
+        id: requestId,
+        linemanName: requireString(payload.linemanName, 'linemanName', 120),
+        feederLine: requireString(payload.feederLine, 'feederLine', 80),
+        issueMessage: requireString(payload.issueMessage, 'issueMessage', 1000),
+        requestedAt,
+        dateLabel: formatDateLabel(requestedAt),
+        status: 'REQUESTED',
+      }
+      saveRecords(localCode, [record, ...getRecords(localCode)])
+      return record
+    }
+
+    const record = findRecord(localCode, payload.requestId)
+    if (event === 'confirm_disconnect') {
+      if (record.disconnectProof) return record
+      if (record.status !== 'REQUESTED') {
+        throw new Error('Only requested work can be marked disconnected.')
+      }
+
+      const disconnectProof = {
+        photoBase64: requirePhotoDataUri(payload.photoBase64),
+        photoUri: requireString(payload.photoUri, 'photoUri', 2048),
+        taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
+        timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
+        powerHouseOperator: requireString(
+          payload.powerHouseOperator,
+          'powerHouseOperator',
+          120
+        ),
+        status: 'DISCONNECTED_VERIFIED',
+      }
+      const updatedRecord = {
+        ...record,
+        disconnectProof,
+        status: 'DISCONNECTED_VERIFIED',
+      }
+      saveRecords(
+        localCode,
+        getRecords(localCode).map((item) =>
+          item.id === record.id ? updatedRecord : item
+        )
+      )
+      return updatedRecord
+    }
+
+    if (event === 'confirm_completion') {
+      if (record.completionProof) return record
+      if (record.status !== 'DISCONNECTED_VERIFIED') {
+        throw new Error('Work must be verified disconnected before completion.')
+      }
+
+      const completionProof = {
+        photoBase64: requirePhotoDataUri(payload.photoBase64),
+        photoUri: requireString(payload.photoUri, 'photoUri', 2048),
+        taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
+        timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
+        status: 'WORK_COMPLETED',
+      }
+      const updatedRecord = {
+        ...record,
+        completionProof,
+        status: 'WORK_COMPLETED',
+      }
+      saveRecords(
+        localCode,
+        getRecords(localCode).map((item) =>
+          item.id === record.id ? updatedRecord : item
+        )
+      )
+      return updatedRecord
+    }
+
+    if (event === 'reenergize_line') {
+      if (record.status === 'REENERGIZED') return record
+      if (record.status !== 'WORK_COMPLETED') {
+        throw new Error('Work must be completed before the line can be re-energized.')
+      }
+
+      const updatedRecord = {
+        ...record,
+        status: 'REENERGIZED',
+        reenergizedAt: new Date().toISOString(),
+      }
+      saveRecords(
+        localCode,
+        getRecords(localCode).map((item) =>
+          item.id === record.id ? updatedRecord : item
+        )
+      )
+      return updatedRecord
+    }
+
+    throw new Error('Unsupported station event.')
+  }
+
+  const sendStationRecords = (response, localCode) => {
+    response.json({ localCode, records: getRecords(localCode) })
+  }
+
+  app.get('/api/records/:localCode', (request, response) => {
+    const { localCode } = request.params
+    if (!LOCAL_CODE_PATTERN.test(localCode)) {
+      response.status(400).json({ message: 'localCode must contain digits only.' })
+      return
+    }
+
+    sendStationRecords(response, localCode)
+  })
+
+  const handleRestAction = (event) => (request, response) => {
+    const { localCode } = request.params
+    if (!LOCAL_CODE_PATTERN.test(localCode)) {
+      response.status(400).json({ message: 'localCode must contain digits only.' })
+      return
+    }
+
+    try {
+      applyStationEvent(localCode, event, request.body || {})
+      broadcastRecords(localCode)
+      sendStationRecords(response, localCode)
+    } catch (error) {
+      response.status(400).json({
+        message: error instanceof Error ? error.message : 'Invalid station update.',
+      })
+    }
+  }
+
+  app.post('/api/records/:localCode/request', handleRestAction('create_request'))
+  app.post('/api/records/:localCode/disconnect', handleRestAction('confirm_disconnect'))
+  app.post('/api/records/:localCode/complete', handleRestAction('confirm_completion'))
+  app.post('/api/records/:localCode/reenergize', handleRestAction('reenergize_line'))
+
   io.on('connection', (socket) => {
     socket.on('join_station', (payload) => {
       const localCode = payload && payload.localCode
@@ -211,117 +358,28 @@ function createJeevaServer({
 
     socket.on('create_request', (payload) => {
       handleStationEvent(socket, payload, (localCode) => {
-        const requestId = payload.requestId
-          ? requireString(payload.requestId, 'requestId', 128)
-          : randomUUID()
-        if (!REQUEST_ID_PATTERN.test(requestId)) {
-          throw new Error('requestId contains unsupported characters.')
-        }
-
-        const existing = getRecords(localCode).find((record) => record.id === requestId)
-        if (existing) {
-          socket.emit('station_records', { localCode, records: getRecords(localCode) })
-          return
-        }
-
-        const requestedAt = payload.requestedAt
-          ? requireTimestamp(payload.requestedAt, 'requestedAt')
-          : new Date().toISOString()
-        const record = {
-          id: requestId,
-          linemanName: requireString(payload.linemanName, 'linemanName', 120),
-          feederLine: requireString(payload.feederLine, 'feederLine', 80),
-          issueMessage: requireString(payload.issueMessage, 'issueMessage', 1000),
-          requestedAt,
-          dateLabel: formatDateLabel(requestedAt),
-          status: 'REQUESTED',
-        }
-        saveRecords(localCode, [record, ...getRecords(localCode)])
+        applyStationEvent(localCode, 'create_request', payload)
         broadcastRecords(localCode)
       })
     })
 
     socket.on('confirm_disconnect', (payload) => {
       handleStationEvent(socket, payload, (localCode) => {
-        const record = findRecord(localCode, payload.requestId)
-        if (record.status !== 'REQUESTED') {
-          throw new Error('Only requested work can be marked disconnected.')
-        }
-
-        const disconnectProof = {
-          photoBase64: requirePhotoDataUri(payload.photoBase64),
-          photoUri: requireString(payload.photoUri, 'photoUri', 2048),
-          taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
-          timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
-          powerHouseOperator: requireString(
-            payload.powerHouseOperator,
-            'powerHouseOperator',
-            120
-          ),
-          status: 'DISCONNECTED_VERIFIED',
-        }
-        const updatedRecord = {
-          ...record,
-          disconnectProof,
-          status: 'DISCONNECTED_VERIFIED',
-        }
-        saveRecords(
-          localCode,
-          getRecords(localCode).map((item) =>
-            item.id === record.id ? updatedRecord : item
-          )
-        )
+        applyStationEvent(localCode, 'confirm_disconnect', payload)
         broadcastRecords(localCode)
       })
     })
 
     socket.on('confirm_completion', (payload) => {
       handleStationEvent(socket, payload, (localCode) => {
-        const record = findRecord(localCode, payload.requestId)
-        if (record.status !== 'DISCONNECTED_VERIFIED') {
-          throw new Error('Work must be verified disconnected before completion.')
-        }
-
-        const completionProof = {
-          photoBase64: requirePhotoDataUri(payload.photoBase64),
-          photoUri: requireString(payload.photoUri, 'photoUri', 2048),
-          taggedMessage: requireString(payload.taggedMessage, 'taggedMessage', 500),
-          timestamp: requireTimestamp(payload.timestamp, 'timestamp'),
-          status: 'WORK_COMPLETED',
-        }
-        const updatedRecord = {
-          ...record,
-          completionProof,
-          status: 'WORK_COMPLETED',
-        }
-        saveRecords(
-          localCode,
-          getRecords(localCode).map((item) =>
-            item.id === record.id ? updatedRecord : item
-          )
-        )
+        applyStationEvent(localCode, 'confirm_completion', payload)
         broadcastRecords(localCode)
       })
     })
 
     socket.on('reenergize_line', (payload) => {
       handleStationEvent(socket, payload, (localCode) => {
-        const record = findRecord(localCode, payload.requestId)
-        if (record.status !== 'WORK_COMPLETED') {
-          throw new Error('Work must be completed before the line can be re-energized.')
-        }
-
-        const updatedRecord = {
-          ...record,
-          status: 'REENERGIZED',
-          reenergizedAt: new Date().toISOString(),
-        }
-        saveRecords(
-          localCode,
-          getRecords(localCode).map((item) =>
-            item.id === record.id ? updatedRecord : item
-          )
-        )
+        applyStationEvent(localCode, 'reenergize_line', payload)
         broadcastRecords(localCode)
       })
     })

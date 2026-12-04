@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Alert,
   Image,
@@ -25,9 +25,12 @@ export default function PowerHouseDashboard() {
     connectionError,
     confirmDisconnect,
     reenergizeLine,
+    startBackgroundSync,
   } = useGridStore()
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
   const activeRecords = records.filter((record) => record.status !== 'REENERGIZED')
+
+  useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
 
   const handleDisconnectSend = (data: ConfirmationCardData) => {
     if (!cameraRequestId) return
