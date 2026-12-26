@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
+import AppGuideChatBot from '../components/AppGuideChatBot'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, raisedShadow } from '../components/SoftTheme'
@@ -238,6 +239,7 @@ export default function PowerHouseDashboard() {
         </AnimatedEntrance>
       )}
     </ScrollView>
+    <AppGuideChatBot />
     </SafeAreaView>
   )
 }
@@ -246,6 +248,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surface },
   content: {
     padding: 20,
+    paddingBottom: 112,
     width: '100%',
     maxWidth: 960,
     alignSelf: 'center',
