@@ -5,6 +5,7 @@ import { BACKEND_URL } from '../utils/config'
 import type {
   CompletionProof,
   DisconnectProof,
+  LockStatus,
   RecordStatus,
   SafetyProof,
   StationRecord,
@@ -13,6 +14,7 @@ import type {
 export type {
   CompletionProof,
   DisconnectProof,
+  LockStatus,
   LineRecord,
   RecordStatus,
   RejectionHistoryEntry,
@@ -24,6 +26,7 @@ interface CreateRequestInput {
   linemanName: string
   feederLine: string
   issueMessage: string
+  feederId?: string
 }
 
 interface ProofInput {
@@ -141,8 +144,17 @@ const isStationRecord = (value: unknown): value is StationRecord =>
   typeof value.id === 'string' &&
   'localCode' in value &&
   typeof value.localCode === 'string' &&
-  'linemanName' in value &&
-  typeof value.linemanName === 'string' &&
+  (!('linemanName' in value) ||
+    value.linemanName === undefined ||
+    typeof value.linemanName === 'string') &&
+  (!('feederId' in value) ||
+    value.feederId === undefined ||
+    typeof value.feederId === 'string') &&
+  (!('lockStatus' in value) ||
+    value.lockStatus === undefined ||
+    value.lockStatus === 'PENDING_LOCK' ||
+    value.lockStatus === 'ACTIVE_LOCK' ||
+    value.lockStatus === 'RELEASED') &&
   'feederLine' in value &&
   typeof value.feederLine === 'string' &&
   'issueMessage' in value &&
@@ -183,28 +195,44 @@ const isStationRecord = (value: unknown): value is StationRecord =>
       )))
 
 const normalizeLegacyRecord = (value: unknown) => {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    Array.isArray(value) ||
-    !('status' in value) ||
-    value.status !== 'DISCONNECTED_VERIFIED'
-  ) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return value
   }
 
-  const rawProof =
-    'disconnectProof' in value ? value.disconnectProof : undefined
-  const proof =
+  const record = value as Record<string, unknown>
+  const isLegacyVerified = record.status === 'DISCONNECTED_VERIFIED'
+  const status = isLegacyVerified ? 'DISCONNECTED_APPROVED' : record.status
+  const rawProof = record.disconnectProof
+  const disconnectProof =
+    isLegacyVerified &&
     typeof rawProof === 'object' &&
     rawProof !== null &&
     !Array.isArray(rawProof)
       ? { ...rawProof, status: 'DISCONNECTED_APPROVED' }
       : rawProof
+  const lockStatus: LockStatus =
+    record.lockStatus === 'PENDING_LOCK' ||
+    record.lockStatus === 'ACTIVE_LOCK' ||
+    record.lockStatus === 'RELEASED'
+      ? record.lockStatus
+      : status === 'DISCONNECTED_APPROVED'
+        ? 'ACTIVE_LOCK'
+        : status === 'WORK_COMPLETED' || status === 'REENERGIZED'
+          ? 'RELEASED'
+          : 'PENDING_LOCK'
+
   return {
-    ...value,
-    status: 'DISCONNECTED_APPROVED',
-    disconnectProof: proof,
+    ...record,
+    ...(isLegacyVerified ? { status, disconnectProof } : {}),
+    linemanName:
+      typeof record.linemanName === 'string' && record.linemanName.trim()
+        ? record.linemanName
+        : 'Line Man',
+    feederId:
+      typeof record.feederId === 'string' && record.feederId.trim()
+        ? record.feederId
+        : 'Feeder 1',
+    lockStatus,
   }
 }
 
@@ -234,6 +262,44 @@ const mergeRecords = (
     (left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt)
   )
 }
+
+const getRecordFeederId = (record: StationRecord) =>
+  record.feederId?.trim() || 'Feeder 1'
+
+export const selectActiveLocks = (
+  records: readonly StationRecord[],
+  stationCode: string,
+  feederId: string
+) =>
+  records.filter(
+    (record) =>
+      normalizeLocalCode(record.localCode) === normalizeLocalCode(stationCode) &&
+      getRecordFeederId(record) === (feederId.trim() || 'Feeder 1') &&
+      record.status === 'DISCONNECTED_APPROVED' &&
+      (record.lockStatus || 'ACTIVE_LOCK') === 'ACTIVE_LOCK'
+  )
+
+export const activeLocks = selectActiveLocks
+
+export const isFeederLocked = (
+  records: readonly StationRecord[],
+  stationCode: string,
+  feederId: string
+) => selectActiveLocks(records, stationCode, feederId).length > 0
+
+export const getLockedByNames = (
+  records: readonly StationRecord[],
+  stationCode: string,
+  feederId: string
+) => [
+  ...new Set(
+    selectActiveLocks(records, stationCode, feederId).map(
+      (record) => record.linemanName?.trim() || 'Line Man'
+    )
+  ),
+]
+
+export const lockedByNames = getLockedByNames
 
 const persistRecords = (localCode: string, records: StationRecord[]) => {
   const key = getRecordCacheKey(localCode)
@@ -712,14 +778,16 @@ export const useGridStore = create<GridState>((set, get) => ({
     return () => clearInterval(interval)
   },
 
-  createRequest: ({ linemanName, feederLine, issueMessage }) => {
+  createRequest: ({ linemanName, feederLine, issueMessage, feederId }) => {
     const localCode = normalizeLocalCode(get().localCode)
     const { validateLocalCode } = get()
+    const cleanFeederId = feederId?.trim() || 'Feeder 1'
     if (
       !validateLocalCode(localCode) ||
       !linemanName.trim() ||
       !feederLine.trim() ||
-      !issueMessage.trim()
+      !issueMessage.trim() ||
+      cleanFeederId.length > 80
     ) {
       set({ connectionError: 'A valid station, lineman, feeder, and issue are required.' })
       return null
@@ -727,10 +795,13 @@ export const useGridStore = create<GridState>((set, get) => ({
 
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     const requestedAt = new Date().toISOString()
+    const cleanLinemanName = linemanName.trim()
     const record: StationRecord = {
       id,
       localCode,
-      linemanName: linemanName.trim(),
+      linemanName: cleanLinemanName,
+      feederId: cleanFeederId,
+      lockStatus: 'PENDING_LOCK',
       feederLine: feederLine.trim(),
       issueMessage: issueMessage.trim(),
       requestedAt,
@@ -745,7 +816,8 @@ export const useGridStore = create<GridState>((set, get) => ({
       id,
       localCode,
       requestId: id,
-      linemanName: record.linemanName,
+      linemanName: cleanLinemanName,
+      feederId: cleanFeederId,
       feederLine: record.feederLine,
       issueMessage: record.issueMessage,
       requestedAt,
@@ -804,6 +876,7 @@ export const useGridStore = create<GridState>((set, get) => ({
 
     if (!updateLocalRecord(recordId, 'DISCONNECTED_PENDING_APPROVAL', {
       status: 'DISCONNECTED_APPROVED',
+      lockStatus: 'ACTIVE_LOCK',
       disconnectProof: {
         ...record.disconnectProof,
         status: 'DISCONNECTED_APPROVED',
@@ -866,6 +939,7 @@ export const useGridStore = create<GridState>((set, get) => ({
       !updateLocalRecord(requestId, 'DISCONNECTED_APPROVED', {
         completionProof,
         status: 'WORK_COMPLETED',
+        lockStatus: 'RELEASED',
       })
     ) {
       return
@@ -888,6 +962,17 @@ export const useGridStore = create<GridState>((set, get) => ({
   },
 
   reenergizeLine: (requestId) => {
+    const record = get().records.find((item) => item.id === requestId)
+    if (
+      record &&
+      isFeederLocked(get().records, get().localCode, getRecordFeederId(record))
+    ) {
+      set({
+        connectionError: `Cannot re-energize ${getRecordFeederId(record)} while another lineman still holds an active lock.`,
+      })
+      return
+    }
+
     if (!updateLocalRecord(requestId, 'WORK_COMPLETED', {
       status: 'REENERGIZED',
       reenergizedAt: new Date().toISOString(),

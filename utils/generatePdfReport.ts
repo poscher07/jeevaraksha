@@ -93,7 +93,26 @@ export const generatePdfReport = async (
           const feederLine =
             typeof record.feederLine === 'string' ? record.feederLine : 'Unknown'
           const linemanName =
-            typeof record.linemanName === 'string' ? record.linemanName : 'Unknown'
+            typeof record.linemanName === 'string' && record.linemanName.trim()
+              ? record.linemanName
+              : 'Line Man'
+          const feederId =
+            typeof record.feederId === 'string' && record.feederId.trim()
+              ? record.feederId
+              : 'Feeder 1'
+          const lockStatus =
+            record.lockStatus === 'ACTIVE_LOCK'
+              ? 'Active Lock'
+              : record.lockStatus === 'RELEASED' ||
+                  (!record.lockStatus &&
+                    ['WORK_COMPLETED', 'REENERGIZED'].includes(record.status))
+                ? 'Released'
+                : record.lockStatus === 'PENDING_LOCK' ||
+                    !record.lockStatus
+                  ? record.status === 'DISCONNECTED_APPROVED'
+                    ? 'Active Lock'
+                    : 'Pending Lock'
+                  : 'Pending Lock'
           const issueMessage =
             typeof record.issueMessage === 'string'
               ? record.issueMessage
@@ -109,10 +128,12 @@ export const generatePdfReport = async (
           return `
             <article style="page-break-inside:avoid;border-bottom:1px solid #CBD5E1;padding:12px 0;">
               <h3>Line Number: ${escapeHtml(feederLine)} · ${escapeHtml(dateLabel)}</h3>
-              <p><strong>Lineman:</strong> ${escapeHtml(linemanName)}
+              <p><strong>Feeder ID:</strong> ${escapeHtml(feederId)}
+                &nbsp; <strong>Lineman:</strong> ${escapeHtml(linemanName)}
                 &nbsp; <strong>Operator:</strong> ${escapeHtml(recordOperator)}</p>
               <p><strong>Issue:</strong> ${escapeHtml(issueMessage)}</p>
               <p><strong>Status:</strong> ${escapeHtml(status)}
+                &nbsp; <strong>LOTO Lock/Released:</strong> ${escapeHtml(lockStatus)}
                 &nbsp; <strong>Requested:</strong>
                 ${escapeHtml(requestedAt)}</p>
               ${

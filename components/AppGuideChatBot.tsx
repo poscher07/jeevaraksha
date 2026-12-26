@@ -20,6 +20,7 @@ type GuideId =
   | 'lineRequest'
   | 'reviewProof'
   | 'completionProof'
+  | 'virtualLoto'
   | 'reports'
   | 'sync'
 
@@ -97,6 +98,7 @@ const guideOrder: readonly GuideId[] = [
   'lineRequest',
   'reviewProof',
   'completionProof',
+  'virtualLoto',
   'reports',
   'sync',
 ]
@@ -328,6 +330,58 @@ const guides: Record<GuideId, Guide> = {
       ],
     },
   },
+  virtualLoto: {
+    title: {
+      en: 'Multi-lineman Virtual LOTO',
+      kn: 'ಬಹು ಲೈನ್ ಮ್ಯಾನ್ ವರ್ಚುವಲ್ LOTO',
+      hi: 'मल्टी-लाइनमैन वर्चुअल LOTO',
+    },
+    chip: {
+      en: 'Virtual LOTO locks',
+      kn: 'ವರ್ಚುವಲ್ LOTO ಲಾಕ್‌ಗಳು',
+      hi: 'वर्चुअल LOTO लॉक',
+    },
+    keywords: [
+      'virtual loto',
+      'loto',
+      'active lock',
+      'feeder lock',
+      'multiple linemen',
+      'all linemen',
+      'feeder locked',
+      'ವರ್ಚುವಲ್ ಲೋಟೋ',
+      'ಲಾಕ್ ಸ್ಥಿತಿ',
+      'ಫೀಡರ್ ಲಾಕ್',
+      'ಹಲವು ಲೈನ್ ಮ್ಯಾನ್',
+      'ಎಲ್ಲಾ ಲೈನ್ ಮ್ಯಾನ್',
+      'वर्चुअल लॉकआउट',
+      'वर्चुअल LOTO',
+      'फीडर लॉक',
+      'सक्रिय लॉक',
+      'सभी लाइनमैन',
+      'कई लाइनमैन',
+    ],
+    steps: {
+      en: [
+        'For each request, enter your lineman name and select the correct station and Feeder ID.',
+        'After your breaker-OFF proof is approved, that request holds an active lock on the feeder.',
+        'Every lineman working on the same feeder must submit their own Work Done photo. Each photo releases only that lineman’s lock.',
+        'The Power House can re-energize only after every active lock on that feeder has cleared.',
+      ],
+      kn: [
+        'ಪ್ರತಿ ವಿನಂತಿಗೆ ನಿಮ್ಮ ಲೈನ್ ಮ್ಯಾನ್ ಹೆಸರನ್ನು ನಮೂದಿಸಿ, ಸರಿಯಾದ ಸ್ಟೇಷನ್ ಮತ್ತು Feeder ID ಆಯ್ಕೆಮಾಡಿ.',
+        'ನಿಮ್ಮ breaker-OFF ಪುರಾವೆ ಅನುಮೋದನೆಯಾದ ನಂತರ, ಆ ವಿನಂತಿ ಫೀಡರ್‌ನಲ್ಲಿ ಸಕ್ರಿಯ ಲಾಕ್ ಹೊಂದಿರುತ್ತದೆ.',
+        'ಅದೇ ಫೀಡರ್‌ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುವ ಪ್ರತಿಯೊಬ್ಬ ಲೈನ್ ಮ್ಯಾನ್ ತಮ್ಮದೇ Work Done ಫೋಟೋ ಸಲ್ಲಿಸಬೇಕು. ಪ್ರತಿ ಫೋಟೋ ಆ ಲೈನ್ ಮ್ಯಾನ್‌ನ ಲಾಕ್ ಅನ್ನು ಮಾತ್ರ ಬಿಡುಗಡೆ ಮಾಡುತ್ತದೆ.',
+        'ಫೀಡರ್‌ನ ಎಲ್ಲಾ ಸಕ್ರಿಯ ಲಾಕ್‌ಗಳು ತೆರವಾದ ನಂತರ ಮಾತ್ರ Power House ಮರು ವಿದ್ಯುತ್ ನೀಡಬಹುದು.',
+      ],
+      hi: [
+        'हर अनुरोध में अपना लाइनमैन नाम दर्ज करें और सही स्टेशन तथा Feeder ID चुनें।',
+        'आपका breaker-OFF प्रमाण मंज़ूर होने पर वह अनुरोध feeder पर एक सक्रिय लॉक रखता है।',
+        'उसी feeder पर काम करने वाले हर लाइनमैन को अपनी Work Done फोटो भेजनी होगी। हर फोटो केवल उसी लाइनमैन का लॉक हटाती है।',
+        'feeder के सभी सक्रिय लॉक हटने के बाद ही Power House फिर से बिजली चालू कर सकता है।',
+      ],
+    },
+  },
   reports: {
     title: {
       en: 'View and download safety reports (PDF)',
@@ -527,6 +581,11 @@ export default function AppGuideChatBot() {
     setDraft('')
   }
 
+  const clearConversation = () => {
+    setMessages([{ id: nextMessageId.current++, kind: 'welcome' }])
+    setDraft('')
+  }
+
   return (
     <>
       <View
@@ -603,6 +662,16 @@ export default function AppGuideChatBot() {
                     </Text>
                   </AnimatedPressable>
                 ))}
+                <AnimatedPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear chat history"
+                  onPress={clearConversation}
+                  style={styles.clearButton}
+                  hoverColor={colors.amber}
+                >
+                  <Text style={styles.clearIcon}>↻</Text>
+                  <Text style={styles.clearText}>Clear</Text>
+                </AnimatedPressable>
               </View>
 
               <ScrollView
@@ -799,6 +868,7 @@ const styles = StyleSheet.create({
   },
   languageRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 12,
   },
@@ -826,6 +896,19 @@ const styles = StyleSheet.create({
     color: colors.heading,
     fontWeight: '700',
   },
+  clearButton: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    ...raisedShadow,
+  },
+  clearIcon: { color: colors.muted, fontSize: 17 },
+  clearText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   greetingChips: {
     flexDirection: 'row',
     flexWrap: 'wrap',

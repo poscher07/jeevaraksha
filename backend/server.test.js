@@ -69,6 +69,9 @@ test('station requests follow disconnect, completion, and re-energize states', a
   const created = recordsFromEvent(await createdRecords)[0]
   assert.equal(created.id, 'request-1')
   assert.equal(created.status, 'REQUESTED')
+  assert.equal(created.linemanName, 'Ramesh Kumar')
+  assert.equal(created.feederId, 'Feeder 1')
+  assert.equal(created.lockStatus, 'PENDING_LOCK')
   assert.equal(created.dateLabel, 'Dec 3, 2026')
 
   const photoBase64 = `data:image/jpeg;base64,${Buffer.from('test image').toString('base64')}`
@@ -131,10 +134,9 @@ test('station requests follow disconnect, completion, and re-energize states', a
     localCode: '577201',
     recordId: 'request-1',
   })
-  assert.equal(
-    recordsFromEvent(await approvedRecords)[0].status,
-    'DISCONNECTED_APPROVED'
-  )
+  const approved = recordsFromEvent(await approvedRecords)[0]
+  assert.equal(approved.status, 'DISCONNECTED_APPROVED')
+  assert.equal(approved.lockStatus, 'ACTIVE_LOCK')
 
   const completedRecords = nextEvent(client, 'station_records')
   client.emit('confirm_completion', {
@@ -147,6 +149,7 @@ test('station requests follow disconnect, completion, and re-energize states', a
   })
   const completed = recordsFromEvent(await completedRecords)[0]
   assert.equal(completed.status, 'WORK_COMPLETED')
+  assert.equal(completed.lockStatus, 'RELEASED')
   assert.equal(completed.completionProof.taggedMessage, 'Repair complete')
   assert.equal(completed.completionProof.photoUri, 'file:///lineman-proof.jpg')
 
@@ -155,6 +158,87 @@ test('station requests follow disconnect, completion, and re-energize states', a
   const reenergized = recordsFromEvent(await reenergizedRecords)[0]
   assert.equal(reenergized.status, 'REENERGIZED')
   assert.ok(reenergized.reenergizedAt)
+})
+
+test('each lineman keeps an independent feeder lock until their completion photo', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+
+  context.after(async () => {
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+
+  const post = (action, body) =>
+    fetch(`http://127.0.0.1:${address.port}/api/records/577201/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const photoBase64 = 'data:image/jpeg;base64,dGVzdA=='
+  const createAndApprove = async (id, linemanName) => {
+    const createdResponse = await post('request', {
+      id,
+      linemanName,
+      feederId: 'Feeder 2',
+      feederLine: 'F12',
+      issueMessage: `Work request for ${linemanName}`,
+    })
+    assert.equal(createdResponse.status, 200)
+    const created = (await createdResponse.json()).record
+    assert.equal(created.lockStatus, 'PENDING_LOCK')
+    assert.equal(created.feederId, 'Feeder 2')
+
+    const disconnectResponse = await post('disconnect', {
+      requestId: id,
+      photoBase64,
+      photoUri: 'file:///disconnect-proof.jpg',
+      taggedMessage: 'Breaker isolated',
+      timestamp: new Date().toISOString(),
+      powerHouseOperator: 'Station Operator',
+    })
+    assert.equal(disconnectResponse.status, 200)
+    const approvalResponse = await post('approve-disconnect', {
+      recordId: id,
+    })
+    assert.equal(approvalResponse.status, 200)
+    assert.equal((await approvalResponse.json()).record.lockStatus, 'ACTIVE_LOCK')
+  }
+  const complete = (requestId) =>
+    post('complete', {
+      requestId,
+      photoBase64,
+      photoUri: 'file:///work-done.jpg',
+      taggedMessage: 'Work done',
+      timestamp: new Date().toISOString(),
+    })
+
+  await createAndApprove('lineman-one', 'Ravi')
+  await createAndApprove('lineman-two', 'Kiran')
+
+  const firstCompletion = await complete('lineman-one')
+  assert.equal(firstCompletion.status, 200)
+  assert.equal((await firstCompletion.json()).record.lockStatus, 'RELEASED')
+
+  const blockedReenergize = await post('reenergize', {
+    requestId: 'lineman-one',
+  })
+  assert.equal(blockedReenergize.status, 400)
+  assert.match((await blockedReenergize.json()).message, /1 active lock/)
+
+  const secondCompletion = await complete('lineman-two')
+  assert.equal(secondCompletion.status, 200)
+  assert.equal((await secondCompletion.json()).record.lockStatus, 'RELEASED')
+
+  const reenergizedResponse = await post('reenergize', {
+    requestId: 'lineman-one',
+  })
+  assert.equal(reenergizedResponse.status, 200)
+  const records = (await reenergizedResponse.json()).records
+  assert.equal(records.length, 2)
+  assert.equal(records.find((record) => record.id === 'lineman-one').status, 'REENERGIZED')
+  assert.equal(records.find((record) => record.id === 'lineman-two').status, 'WORK_COMPLETED')
 })
 
 test('create requests reach station clients before the sender joins a room', async (context) => {
@@ -361,6 +445,8 @@ test('migrates legacy verified disconnects to the approved state', (context) => 
   const service = createTestServer(context, filePath)
   const migratedRecord = service.stationRecords.get('577201')[0]
   assert.equal(migratedRecord.status, 'DISCONNECTED_APPROVED')
+  assert.equal(migratedRecord.feederId, 'Feeder 1')
+  assert.equal(migratedRecord.lockStatus, 'ACTIVE_LOCK')
   assert.equal(migratedRecord.disconnectProof.status, 'DISCONNECTED_APPROVED')
 })
 

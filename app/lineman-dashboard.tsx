@@ -8,13 +8,18 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, insetSurface, raisedShadow } from '../components/SoftTheme'
-import { useGridStore } from '../store/useGridStore'
+import {
+  getLockedByNames,
+  selectActiveLocks,
+  useGridStore,
+} from '../store/useGridStore'
 
 export default function LineManDashboard() {
   const router = useRouter()
@@ -31,6 +36,10 @@ export default function LineManDashboard() {
     confirmCompletion,
     startBackgroundSync,
   } = useGridStore()
+  const [linemanName, setLinemanName] = useState(name)
+  const [loadedNamePreferenceFor, setLoadedNamePreferenceFor] = useState('')
+  const [selectedFeeder, setSelectedFeeder] = useState('Feeder 1')
+  const [customFeederId, setCustomFeederId] = useState('')
   const [feederLine, setFeederLine] = useState('')
   const [faultMessage, setFaultMessage] = useState('')
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
@@ -38,18 +47,80 @@ export default function LineManDashboard() {
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
 
+  useEffect(() => {
+    let cancelled = false
+    const preferenceKey = `@jeevaraksha_lineman_name_${localCode}`
+    if (!localCode) return () => undefined
+
+    AsyncStorage.getItem(preferenceKey)
+      .then((savedName) => {
+        if (cancelled) return
+        setLinemanName(savedName?.trim() || name || 'Line Man')
+        setLoadedNamePreferenceFor(localCode)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setLoadedNamePreferenceFor(localCode)
+        Alert.alert(
+          'Name preference unavailable',
+          error instanceof Error
+            ? error.message
+            : 'Unable to load the saved lineman name.'
+        )
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [localCode, name])
+
+  useEffect(() => {
+    if (!localCode || loadedNamePreferenceFor !== localCode) return
+    const timeout = setTimeout(() => {
+      AsyncStorage.setItem(
+        `@jeevaraksha_lineman_name_${localCode}`,
+        linemanName.trim()
+      ).catch((error: unknown) => {
+        Alert.alert(
+          'Name preference not saved',
+          error instanceof Error
+            ? error.message
+            : 'Unable to save the lineman name on this device.'
+        )
+      })
+    }, 300)
+    return () => clearTimeout(timeout)
+  }, [linemanName, loadedNamePreferenceFor, localCode])
+
+  const feederId =
+    selectedFeeder === 'Custom' ? customFeederId.trim() : selectedFeeder
+  const activeLocks = feederId
+    ? selectActiveLocks(records, localCode, feederId)
+    : []
+  const lockedByNames = feederId
+    ? getLockedByNames(records, localCode, feederId)
+    : []
   const myRecords = records.filter(
     (record) =>
-      record.linemanName === name.trim() && record.status !== 'REENERGIZED'
+      record.linemanName === linemanName.trim() &&
+      record.status !== 'REENERGIZED'
   )
 
   const handleSendRequest = () => {
-    if (!feederLine.trim() || !faultMessage.trim()) {
-      Alert.alert('Fields required', 'Please enter feeder line and fault message.')
+    if (!linemanName.trim() || !feederId || !feederLine.trim() || !faultMessage.trim()) {
+      Alert.alert(
+        'Fields required',
+        'Please enter your name, feeder ID, feeder line, and fault message.'
+      )
       return
     }
 
-    const requestId = createRequest({ linemanName: name, feederLine, issueMessage: faultMessage })
+    const requestId = createRequest({
+      linemanName,
+      feederId,
+      feederLine,
+      issueMessage: faultMessage,
+    })
     if (!requestId) {
       Alert.alert('Request not saved', 'Check the station code and request details.')
       return
@@ -91,7 +162,7 @@ export default function LineManDashboard() {
         <View style={styles.headerRow}>
           <View style={styles.headerIdentity}>
             <Text style={styles.title}>Jeeva Raksha</Text>
-            <Text style={styles.subheader}>Lineman - {name}</Text>
+            <Text style={styles.subheader}>Lineman - {linemanName || 'Line Man'}</Text>
             <Text style={styles.code}>Local Code: {localCode}</Text>
           </View>
           <AnimatedPressable
@@ -116,6 +187,81 @@ export default function LineManDashboard() {
       <AnimatedEntrance delay={80}>
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Report a fault</Text>
+        <Text style={styles.label}>Lineman name</Text>
+        <TextInput
+          accessibilityLabel="Lineman name"
+          placeholder="Enter your name"
+          placeholderTextColor={colors.muted}
+          value={linemanName}
+          onChangeText={setLinemanName}
+          style={styles.input}
+          autoCapitalize="words"
+          returnKeyType="next"
+        />
+        <Text style={styles.label}>Feeder ID</Text>
+        <View style={styles.feederOptions}>
+          {['Feeder 1', 'Feeder 2', 'Feeder 3', 'Custom'].map((option) => (
+            <AnimatedPressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: selectedFeeder === option }}
+              style={[
+                styles.feederPill,
+                selectedFeeder === option && styles.feederPillSelected,
+              ]}
+              onPress={() => setSelectedFeeder(option)}
+              hoverColor={colors.amber}
+            >
+              <Text
+                style={[
+                  styles.feederPillText,
+                  selectedFeeder === option && styles.feederPillTextSelected,
+                ]}
+              >
+                {option}
+              </Text>
+            </AnimatedPressable>
+          ))}
+        </View>
+        {selectedFeeder === 'Custom' && (
+          <TextInput
+            accessibilityLabel="Custom feeder ID"
+            placeholder="Enter custom feeder ID"
+            placeholderTextColor={colors.muted}
+            value={customFeederId}
+            onChangeText={setCustomFeederId}
+            style={styles.input}
+            autoCapitalize="characters"
+          />
+        )}
+        <View
+          accessibilityRole="summary"
+          style={[
+            styles.lockBadge,
+            activeLocks.length > 0
+              ? styles.lockedBadge
+              : feederId
+                ? styles.clearedBadge
+                : styles.unselectedBadge,
+          ]}
+        >
+          <Text
+            style={[
+              styles.lockBadgeText,
+              activeLocks.length > 0
+                ? styles.lockedBadgeText
+                : feederId
+                  ? styles.clearedBadgeText
+                  : styles.unselectedBadgeText,
+            ]}
+          >
+            {activeLocks.length > 0
+              ? `🔒 ${feederId}: ${activeLocks.length} Active Lock${activeLocks.length === 1 ? '' : 's'} (${lockedByNames.join(', ')})`
+              : feederId
+                ? `🔓 ${feederId}: No Active Locks`
+                : 'Enter a custom feeder ID to view its lock status'}
+          </Text>
+        </View>
         <Text style={styles.label}>Feeder line</Text>
         <TextInput
           placeholder="e.g., F10"
@@ -154,6 +300,10 @@ export default function LineManDashboard() {
             <View style={styles.recordCard}>
               <Text style={styles.recordTitle}>
                 {record.feederLine} · {record.status.replaceAll('_', ' ')}
+              </Text>
+              <Text style={styles.recordMeta}>
+                Feeder ID: {record.feederId || 'Feeder 1'} · LOTO:{' '}
+                {(record.lockStatus || 'PENDING_LOCK').replace('_', ' ')}
               </Text>
               <Text style={styles.recordText}>{record.issueMessage}</Text>
               <Text style={styles.recordMeta}>
@@ -331,6 +481,40 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 18, color: colors.heading, marginBottom: 14 },
   label: { color: colors.text, fontSize: 14, marginBottom: 6 },
+  feederOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  feederPill: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    ...raisedShadow,
+  },
+  feederPillSelected: {
+    backgroundColor: colors.gold,
+    borderWidth: 1,
+    borderColor: colors.amber,
+  },
+  feederPillText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  feederPillTextSelected: { color: colors.heading },
+  lockBadge: {
+    padding: 11,
+    marginBottom: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  lockedBadge: { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
+  clearedBadge: { backgroundColor: '#D1FAE5', borderColor: '#6EE7B7' },
+  unselectedBadge: { backgroundColor: colors.surface, borderColor: '#CBD5E1' },
+  lockBadgeText: { fontSize: 13, fontWeight: '700' },
+  lockedBadgeText: { color: '#92400E' },
+  clearedBadgeText: { color: '#047857' },
+  unselectedBadgeText: { color: colors.muted },
   input: {
     backgroundColor: colors.surface,
     padding: 12,

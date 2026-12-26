@@ -13,7 +13,7 @@ import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, raisedShadow } from '../components/SoftTheme'
-import { useGridStore } from '../store/useGridStore'
+import { selectActiveLocks, useGridStore } from '../store/useGridStore'
 
 export default function PowerHouseDashboard() {
   const router = useRouter()
@@ -35,6 +35,22 @@ export default function PowerHouseDashboard() {
       String(record.localCode).trim() === cleanLocalCode &&
       record.status !== 'REENERGIZED'
   )
+  const stationRecords = records.filter(
+    (record) => String(record.localCode).trim() === cleanLocalCode
+  )
+  const feederIds = [
+    ...new Set(
+      stationRecords.map((record) => record.feederId?.trim() || 'Feeder 1')
+    ),
+  ]
+  const feederActiveLockCounts = new Map(
+    feederIds.map((feederId) => [
+      feederId,
+      selectActiveLocks(records, cleanLocalCode, feederId).length,
+    ])
+  )
+  const hasActiveFeederLocks = (feederId: string) =>
+    (feederActiveLockCounts.get(feederId) || 0) > 0
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
   const rejectedRecord = activeRecords.find(
@@ -105,6 +121,48 @@ export default function PowerHouseDashboard() {
       </View>
       </AnimatedEntrance>
 
+      {feederIds.length > 0 && (
+        <AnimatedEntrance delay={60}>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Feeder lock status</Text>
+            {feederIds.map((feederId) => {
+              const locks = selectActiveLocks(records, cleanLocalCode, feederId)
+              const workingNames = [
+                ...new Set(
+                  locks.map((record) => record.linemanName?.trim() || 'Line Man')
+                ),
+              ]
+              const isLocked = locks.length > 0
+
+              return (
+                <View
+                  key={feederId}
+                  style={[
+                    styles.feederLockBadge,
+                    isLocked
+                      ? styles.feederLockedBadge
+                      : styles.feederClearedBadge,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.feederLockText,
+                      isLocked
+                        ? styles.feederLockedText
+                        : styles.feederClearedText,
+                    ]}
+                  >
+                    {isLocked
+                      ? `🔒 ${feederId}: LOCKED — ${locks.length} Active Lock${locks.length === 1 ? '' : 's'} Remaining (Working: ${workingNames.join(', ')})`
+                      : `🔓 ${feederId}: ALL LOCKS CLEARED — SAFE TO RE-ENERGIZE`}
+                  </Text>
+                </View>
+              )
+            })}
+          </View>
+        </AnimatedEntrance>
+      )}
+
       <AnimatedEntrance delay={100}>
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Station requests</Text>
@@ -119,7 +177,13 @@ export default function PowerHouseDashboard() {
               <Text style={styles.recordTitle}>
                 {record.feederLine} · {record.status.replaceAll('_', ' ')}
               </Text>
-              <Text style={styles.value}>Lineman: {record.linemanName}</Text>
+              <Text style={styles.value}>
+                Lineman: {record.linemanName || 'Line Man'}
+              </Text>
+              <Text style={styles.value}>
+                Feeder ID: {record.feederId || 'Feeder 1'} · LOTO:{' '}
+                {(record.lockStatus || 'PENDING_LOCK').replace('_', ' ')}
+              </Text>
               <Text style={styles.value}>Fault: {record.issueMessage}</Text>
               <Text style={styles.meta}>
                 Requested {new Date(record.requestedAt).toLocaleString()}
@@ -157,7 +221,7 @@ export default function PowerHouseDashboard() {
               {record.status === 'DISCONNECT_REJECTED' && (
                 <View style={styles.rejectionBanner}>
                   <Text style={styles.rejectionTitle}>
-                    ⚠️ PHOTO REJECTED BY LINEMAN ({record.linemanName})
+                    ⚠️ PHOTO REJECTED BY LINEMAN ({record.linemanName || 'Line Man'})
                   </Text>
                   <Text style={styles.rejectionReason}>
                     Reason: {record.rejectionReason || 'No reason provided'}
@@ -174,7 +238,9 @@ export default function PowerHouseDashboard() {
                   <Text style={styles.proofTitle}>
                     Lineman Completion Camera Photo
                   </Text>
-                  <Text style={styles.value}>Lineman: {record.linemanName}</Text>
+                  <Text style={styles.value}>
+                    Lineman: {record.linemanName || 'Line Man'}
+                  </Text>
                   {(record.completionProof.photoBase64 ||
                     record.completionProof.photoUri) && (
                     <Image
@@ -208,12 +274,21 @@ export default function PowerHouseDashboard() {
               )}
               {record.status === 'WORK_COMPLETED' && (
                 <AnimatedPressable
-                  style={styles.reenergizeButton}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    disabled: hasActiveFeederLocks(record.feederId || 'Feeder 1'),
+                  }}
+                  disabled={hasActiveFeederLocks(record.feederId || 'Feeder 1')}
+                  style={[
+                    styles.reenergizeButton,
+                    hasActiveFeederLocks(record.feederId || 'Feeder 1') &&
+                      styles.disabledButton,
+                  ]}
                   onPress={() => handleReenergize(record.id)}
                   hoverColor={colors.emerald}
                 >
                   <Text style={styles.reenergizeButtonText}>
-                    Mark line re-energized
+                    Confirm Re-Energized
                   </Text>
                 </AnimatedPressable>
               )}
@@ -281,6 +356,17 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 18, color: colors.heading, marginBottom: 14 },
   emptyText: { color: colors.muted, textAlign: 'center', paddingVertical: 12 },
+  feederLockBadge: {
+    padding: 11,
+    marginBottom: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  feederLockedBadge: { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
+  feederClearedBadge: { backgroundColor: '#D1FAE5', borderColor: '#6EE7B7' },
+  feederLockText: { fontSize: 13, fontWeight: '700' },
+  feederLockedText: { color: '#92400E' },
+  feederClearedText: { color: '#047857' },
   requestCard: {
     backgroundColor: colors.surface,
     padding: 14,
@@ -349,6 +435,7 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   reenergizeButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  disabledButton: { opacity: 0.45 },
   recordsButton: {
     paddingHorizontal: 12,
     paddingVertical: 11,

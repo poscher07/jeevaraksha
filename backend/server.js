@@ -128,11 +128,35 @@ function createJeevaServer({
               status: 'DISCONNECTED_APPROVED',
             }
           : record.disconnectProof
+      const normalizedStatus =
+        record.status === 'DISCONNECTED_VERIFIED'
+            ? 'DISCONNECTED_APPROVED'
+            : record.status
+      const lockStatus =
+        record.lockStatus === 'PENDING_LOCK' ||
+        record.lockStatus === 'ACTIVE_LOCK' ||
+        record.lockStatus === 'RELEASED'
+            ? record.lockStatus
+            : normalizedStatus === 'DISCONNECTED_APPROVED'
+              ? 'ACTIVE_LOCK'
+              : normalizedStatus === 'WORK_COMPLETED' ||
+                  normalizedStatus === 'REENERGIZED'
+                ? 'RELEASED'
+                : 'PENDING_LOCK'
       return {
         ...record,
         localCode,
         requestedAt,
-        status,
+        linemanName:
+            typeof record.linemanName === 'string' && record.linemanName.trim()
+              ? record.linemanName.trim()
+              : 'Line Man',
+        feederId:
+            typeof record.feederId === 'string' && record.feederId.trim()
+              ? record.feederId.trim()
+              : 'Feeder 1',
+        lockStatus,
+        status: normalizedStatus,
         disconnectProof,
         dateLabel:
           typeof record.dateLabel === 'string' && record.dateLabel
@@ -266,6 +290,10 @@ function createJeevaServer({
         id: requestId,
         localCode,
         linemanName: requireString(payload.linemanName, 'linemanName', 120),
+        feederId: payload.feederId
+          ? requireString(payload.feederId, 'feederId', 80)
+          : 'Feeder 1',
+        lockStatus: 'PENDING_LOCK',
         feederLine: requireString(payload.feederLine, 'feederLine', 80),
         issueMessage: requireString(payload.issueMessage, 'issueMessage', 1000),
         requestedAt,
@@ -353,6 +381,7 @@ function createJeevaServer({
           status: 'DISCONNECTED_APPROVED',
         },
         status: 'DISCONNECTED_APPROVED',
+        lockStatus: 'ACTIVE_LOCK',
       }
       saveRecords(
         localCode,
@@ -425,6 +454,7 @@ function createJeevaServer({
         ...record,
         completionProof,
         status: 'WORK_COMPLETED',
+        lockStatus: 'RELEASED',
       }
       saveRecords(
         localCode,
@@ -439,6 +469,17 @@ function createJeevaServer({
       if (record.status === 'REENERGIZED') return record
       if (record.status !== 'WORK_COMPLETED') {
         throw new Error('Work must be completed before the line can be re-energized.')
+      }
+      const activeLocks = getRecords(localCode).filter(
+        (item) =>
+          item.feederId === (record.feederId || 'Feeder 1') &&
+          item.status === 'DISCONNECTED_APPROVED' &&
+          item.lockStatus === 'ACTIVE_LOCK'
+      )
+      if (activeLocks.length > 0) {
+        throw new Error(
+          `Cannot re-energize ${record.feederId || 'Feeder 1'} while ${activeLocks.length} active lock(s) remain.`
+        )
       }
 
       const updatedRecord = {

@@ -32,6 +32,18 @@ function getRecordDateLabel(requestedAt: string, storedLabel: string) {
   return storedLabel || recordDate.toLocaleDateString()
 }
 
+function getLockStatusLabel(
+  lockStatus: string | undefined,
+  status: string
+) {
+  if (lockStatus === 'ACTIVE_LOCK') return 'Active Lock'
+  if (lockStatus === 'RELEASED') return 'Released'
+  if (lockStatus === 'PENDING_LOCK') return 'Pending Lock'
+  if (status === 'DISCONNECTED_APPROVED') return 'Active Lock'
+  if (status === 'WORK_COMPLETED' || status === 'REENERGIZED') return 'Released'
+  return 'Pending Lock'
+}
+
 function ProofDetails({
   title,
   proof,
@@ -110,7 +122,13 @@ export default function RecordsScreen() {
               {record.feederLine} · {record.status.replaceAll('_', ' ')}
             </Text>
             <Text style={styles.body}>{record.issueMessage}</Text>
-            <Text style={styles.meta}>Lineman: {record.linemanName}</Text>
+            <Text style={styles.meta}>Feeder ID: {record.feederId || 'Feeder 1'}</Text>
+            <Text style={styles.meta}>
+              Lineman: {record.linemanName || 'Line Man'}
+            </Text>
+            <Text style={styles.meta}>
+              LOTO Lock/Released: {getLockStatusLabel(record.lockStatus, record.status)}
+            </Text>
             {record.disconnectProof?.powerHouseOperator && (
               <Text style={styles.meta}>
                 Power House Operator: {record.disconnectProof.powerHouseOperator}

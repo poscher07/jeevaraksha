@@ -6,6 +6,8 @@ export type RecordStatus =
   | 'WORK_COMPLETED'
   | 'REENERGIZED'
 
+export type LockStatus = 'PENDING_LOCK' | 'ACTIVE_LOCK' | 'RELEASED'
+
 export interface RejectionHistoryEntry {
   reason: string
   rejectedAt: string
@@ -40,7 +42,9 @@ export interface CompletionProof extends SafetyProof {
 export interface LineRecord {
   id: string
   localCode: string
-  linemanName: string
+  linemanName?: string
+  feederId?: string
+  lockStatus?: LockStatus
   feederLine: string
   issueMessage: string
   requestedAt: string
