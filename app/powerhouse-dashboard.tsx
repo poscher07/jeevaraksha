@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
+import { colors, raisedShadow } from '../components/SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 
 export default function PowerHouseDashboard() {
@@ -88,6 +89,7 @@ export default function PowerHouseDashboard() {
           <AnimatedPressable
             style={styles.recordsButton}
             onPress={() => router.push('/records')}
+            hoverColor={colors.amber}
           >
             <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
           </AnimatedPressable>
@@ -197,6 +199,7 @@ export default function PowerHouseDashboard() {
                 <AnimatedPressable
                   style={styles.confirmButton}
                   onPress={() => setCameraRequestId(record.id)}
+                  hoverColor={colors.amber}
                 >
                   <Text style={styles.confirmButtonText}>
                     Capture breaker OFF proof
@@ -207,6 +210,7 @@ export default function PowerHouseDashboard() {
                 <AnimatedPressable
                   style={styles.reenergizeButton}
                   onPress={() => handleReenergize(record.id)}
+                  hoverColor={colors.emerald}
                 >
                   <Text style={styles.reenergizeButtonText}>
                     Mark line re-energized
@@ -239,8 +243,14 @@ export default function PowerHouseDashboard() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0f172a' },
-  content: { padding: 20 },
+  container: { flex: 1, backgroundColor: colors.surface },
+  content: {
+    padding: 20,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+    overflow: 'visible',
+  },
   header: { marginBottom: 20 },
   headerRow: {
     flexDirection: 'row',
@@ -249,47 +259,50 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   headerIdentity: { flex: 1, flexShrink: 1 },
-  title: { fontSize: 28, color: '#F59E0B', fontWeight: 'bold' },
-  subheader: { fontSize: 16, color: '#FFFFFF', marginTop: 4 },
-  code: { color: '#94A3B8', fontSize: 14, marginTop: 2 },
+  title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
+  subheader: { fontSize: 16, color: colors.text, marginTop: 4 },
+  code: { color: colors.muted, fontSize: 14, marginTop: 2 },
   connection: { fontSize: 13, marginTop: 10, textAlign: 'center' },
-  online: { color: '#34D399' },
-  offline: { color: '#FBBF24' },
+  online: { color: '#059669' },
+  offline: { color: colors.amber },
   connectionError: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 12,
     marginTop: 6,
     textAlign: 'center',
   },
   card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: colors.surface,
     padding: 18,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 16,
+    ...raisedShadow,
   },
-  sectionTitle: { fontSize: 18, color: '#F59E0B', marginBottom: 14 },
-  emptyText: { color: '#94A3B8', textAlign: 'center', paddingVertical: 12 },
+  sectionTitle: { fontSize: 18, color: colors.heading, marginBottom: 14 },
+  emptyText: { color: colors.muted, textAlign: 'center', paddingVertical: 12 },
   requestCard: {
-    backgroundColor: '#1e293b',
+    backgroundColor: colors.surface,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 12,
+    ...raisedShadow,
   },
-  recordTitle: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
-  value: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
-  meta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
+  recordTitle: { color: colors.amber, fontSize: 16, fontWeight: '600' },
+  value: { color: colors.text, fontSize: 14, marginTop: 6 },
+  meta: { color: colors.muted, fontSize: 12, marginTop: 8 },
   proofSection: { marginTop: 12 },
-  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  proofTitle: { color: colors.heading, fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',
     height: 180,
-    borderRadius: 8,
+    borderRadius: 16,
     marginTop: 8,
+    ...raisedShadow,
   },
   confirmButton: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: colors.gold,
     padding: 12,
-    borderRadius: 7,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 10,
     borderWidth: 1,
@@ -300,30 +313,30 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 5,
   },
-  confirmButtonText: { color: '#111827', fontSize: 14, fontWeight: '600' },
+  confirmButtonText: { color: colors.heading, fontSize: 14, fontWeight: '600' },
   pendingApprovalCard: {
     marginTop: 12,
     padding: 12,
-    backgroundColor: '#713F12',
-    borderRadius: 8,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#FCD34D',
   },
-  pendingApprovalText: { color: '#FEF3C7', fontSize: 14, fontWeight: '700' },
+  pendingApprovalText: { color: '#92400E', fontSize: 14, fontWeight: '700' },
   rejectionBanner: {
     marginTop: 12,
     padding: 14,
-    backgroundColor: '#7F1D1D',
-    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 16,
     borderWidth: 2,
-    borderColor: '#FCA5A5',
+    borderColor: colors.crimson,
   },
-  rejectionTitle: { color: '#FEE2E2', fontSize: 15, fontWeight: '800' },
-  rejectionReason: { color: '#FFFFFF', fontSize: 14, marginTop: 8 },
+  rejectionTitle: { color: '#B91C1C', fontSize: 15, fontWeight: '800' },
+  rejectionReason: { color: colors.text, fontSize: 14, marginTop: 8 },
   reenergizeButton: {
-    backgroundColor: '#10B981',
+    backgroundColor: colors.emerald,
     padding: 12,
-    borderRadius: 7,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 10,
     borderWidth: 1,
@@ -339,15 +352,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 11,
     alignItems: 'center',
-    backgroundColor: '#1e293b',
-    borderRadius: 9,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: colors.amber,
     shadowColor: '#F59E0B',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.55,
     shadowRadius: 12,
     elevation: 7,
   },
-  recordsButtonText: { color: '#FCD34D', fontSize: 13, fontWeight: '700' },
+  recordsButtonText: { color: colors.amber, fontSize: 13, fontWeight: '700' },
 })

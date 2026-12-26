@@ -5,10 +5,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
+import { AnimatedPressable } from '../components/AnimatedFeedback'
+import { colors, raisedShadow } from '../components/SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 import type { SafetyProof } from '../types/grid'
 import { generatePdfReport } from '../utils/generatePdfReport'
@@ -85,9 +86,13 @@ export default function RecordsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+      <AnimatedPressable
+        style={styles.backButton}
+        onPress={() => router.back()}
+        hoverColor={colors.amber}
+      >
         <Text style={styles.backText}>Back</Text>
-      </TouchableOpacity>
+      </AnimatedPressable>
       <Text style={styles.title}>Safety Records</Text>
       <Text style={styles.subtitle}>Station local code: {localCode || 'Not set'}</Text>
 
@@ -162,70 +167,81 @@ export default function RecordsScreen() {
         ))
       )}
 
-      <TouchableOpacity
+      <AnimatedPressable
         accessibilityRole="button"
         disabled={exporting}
         style={[styles.exportButton, exporting && styles.disabledButton]}
         onPress={handleExport}
+        hoverColor={colors.amber}
       >
         <Text style={styles.exportText}>
           {exporting ? 'Preparing report...' : 'Export PDF report'}
         </Text>
-      </TouchableOpacity>
+      </AnimatedPressable>
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0f172a' },
-  content: { padding: 20, paddingTop: 48 },
+  container: { flex: 1, backgroundColor: colors.surface },
+  content: {
+    padding: 20,
+    paddingTop: 48,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+    overflow: 'visible',
+  },
   backButton: { paddingVertical: 8, alignSelf: 'flex-start' },
-  backText: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
+  backText: { color: colors.amber, fontSize: 16, fontWeight: '600' },
   title: {
-    color: '#F59E0B',
+    color: colors.heading,
     fontSize: 28,
     fontWeight: 'bold',
     marginTop: 12,
   },
-  subtitle: { color: '#94A3B8', fontSize: 14, marginTop: 6, marginBottom: 20 },
+  subtitle: { color: colors.text, fontSize: 14, marginTop: 6, marginBottom: 20 },
   card: {
-    backgroundColor: '#1e293b',
-    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
+    ...raisedShadow,
   },
-  emptyTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '600' },
-  recordTitle: { color: '#F59E0B', fontSize: 18, fontWeight: '600' },
-  body: { color: '#FFFFFF', fontSize: 15, marginTop: 8 },
-  meta: { color: '#94A3B8', fontSize: 13, marginTop: 8 },
+  emptyTitle: { color: colors.heading, fontSize: 18, fontWeight: '600' },
+  recordTitle: { color: colors.amber, fontSize: 18, fontWeight: '600' },
+  body: { color: colors.text, fontSize: 15, marginTop: 8 },
+  meta: { color: colors.muted, fontSize: 13, marginTop: 8 },
   proofSection: {
     borderTopWidth: 1,
-    borderTopColor: '#334155',
+    borderTopColor: '#CBD5E1',
     marginTop: 14,
     paddingTop: 12,
   },
   rejectionHistory: {
     borderTopWidth: 1,
-    borderTopColor: '#7F1D1D',
+    borderTopColor: '#FCA5A5',
     marginTop: 14,
     paddingTop: 12,
   },
-  rejectionHistoryTitle: { color: '#FCA5A5', fontSize: 14, fontWeight: '700' },
+  rejectionHistoryTitle: { color: colors.crimson, fontSize: 14, fontWeight: '700' },
   rejectionEntry: { marginTop: 6 },
-  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  proofTitle: { color: colors.heading, fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',
     height: 190,
-    borderRadius: 8,
+    borderRadius: 16,
     marginTop: 8,
+    ...raisedShadow,
   },
   exportButton: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: colors.gold,
     padding: 15,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 8,
+    ...raisedShadow,
   },
   disabledButton: { opacity: 0.6 },
-  exportText: { color: '#111827', fontSize: 16, fontWeight: '600' },
+  exportText: { color: colors.heading, fontSize: 16, fontWeight: '600' },
 })

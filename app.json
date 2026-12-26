@@ -22,7 +22,7 @@
           "image": "./assets/jeevaraksha-logo.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#0F172A"
+          "backgroundColor": "#E6EBF1"
         }
       ]
     ],
@@ -34,7 +34,7 @@
         "CAMERA"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#0F172A",
+        "backgroundColor": "#E6EBF1",
         "foregroundImage": "./assets/jeevaraksha-logo.png"
       },
       "predictiveBackGestureEnabled": false

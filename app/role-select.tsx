@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react'
 import {
-  ImageBackground,
   StyleSheet,
   View,
   Text,
@@ -11,6 +10,7 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useGridStore } from '../store/useGridStore'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
+import { colors, insetSurface, raisedShadow } from '../components/SoftTheme'
 
 export default function RoleSelectScreen() {
   const router = useRouter()
@@ -72,13 +72,7 @@ export default function RoleSelectScreen() {
   }
 
   return (
-    <ImageBackground
-      source={{
-        uri: 'https://images.unsplash.com/photo-1559591442-5d7a09ab2f1b?w=1600&h=900&fit=crop',
-      }}
-      style={StyleSheet.absoluteFill}
-    >
-      <View style={styles.backgroundOverlay}>
+    <View style={styles.backgroundOverlay}>
         <ScrollView contentContainerStyle={styles.container}>
           <AnimatedEntrance>
           <Text style={styles.title}>JeevaRaksha Login</Text>
@@ -98,6 +92,7 @@ export default function RoleSelectScreen() {
                   ]}
                   onPress={() => handleRolePress('line-man')}
                   selected={selectedRole === 'line-man'}
+                  hoverColor={colors.amber}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedRole === 'line-man' }}
                 >
@@ -121,6 +116,7 @@ export default function RoleSelectScreen() {
                   ]}
                   onPress={() => handleRolePress('power-house')}
                   selected={selectedRole === 'power-house'}
+                  hoverColor={colors.amber}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedRole === 'power-house' }}
                 >
@@ -178,48 +174,52 @@ export default function RoleSelectScreen() {
               canContinue && styles.loginButtonReady,
             ]}
             onPress={handleLoginPress}
+            hoverColor={colors.amber}
           >
             <Text style={styles.buttonText}>Continue</Text>
           </AnimatedPressable>
           </AnimatedEntrance>
         </ScrollView>
-      </View>
-    </ImageBackground>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   backgroundOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    backgroundColor: colors.surface,
   },
   container: {
     flexGrow: 1,
     padding: 20,
     justifyContent: 'center',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   title: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#F59E0B',
+    color: colors.heading,
     textAlign: 'center',
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 14,
-    color: '#CCCCCC',
+    color: colors.text,
     textAlign: 'center',
     marginBottom: 24,
   },
   roleCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: colors.surface,
     padding: 16,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 20,
+    ...raisedShadow,
   },
   roleLabel: {
     fontSize: 14,
-    color: '#FFFFFF',
+    color: colors.text,
     marginBottom: 8,
   },
   roleOptions: {
@@ -227,12 +227,13 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   roleOption: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: colors.surface,
     padding: 12,
-    borderRadius: 6,
+    borderRadius: 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: 'transparent',
+    ...raisedShadow,
   },
   roleOptionContainer: { flex: 1 },
   roleOptionSelected: {
@@ -245,13 +246,13 @@ const styles = StyleSheet.create({
     elevation: 9,
   },
   roleText: {
-    color: '#111827',
+    color: colors.heading,
     fontSize: 14,
     textAlign: 'center',
   },
   roleTextSelected: { fontWeight: '700' },
   selectedBadge: {
-    color: '#111827',
+    color: colors.heading,
     fontSize: 9,
     fontWeight: '800',
     marginTop: 6,
@@ -261,20 +262,21 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     fontSize: 14,
-    color: '#FFFFFF',
+    color: colors.text,
     marginBottom: 6,
   },
   input: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: colors.surface,
     padding: 12,
-    borderRadius: 6,
-    color: '#FFFFFF',
+    borderRadius: 16,
+    color: colors.heading,
     fontSize: 16,
+    ...insetSurface,
   },
   loginButton: {
     backgroundColor: '#F59E0B',
     padding: 16,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 20,
   },
@@ -288,7 +290,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   buttonText: {
-    color: '#111827',
+    color: colors.heading,
     fontSize: 18,
     fontWeight: '600',
   },

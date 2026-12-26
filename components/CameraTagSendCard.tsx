@@ -11,6 +11,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { useGridStore } from '../store/useGridStore'
 import { AnimatedPressable } from './AnimatedFeedback'
+import { colors, insetSurface, raisedShadow } from './SoftTheme'
 
 export interface ConfirmationCardData {
   photoUri: string
@@ -107,7 +108,11 @@ export default function CameraTagSendCard({
 
   return (
     <View style={styles.container}>
-      <AnimatedPressable style={styles.cameraButton} onPress={pickImage}>
+      <AnimatedPressable
+        style={styles.cameraButton}
+        onPress={pickImage}
+        hoverColor={colors.emerald}
+      >
         <Text style={styles.cameraButtonText}>
           {image ? 'Retake photo' : 'Open Camera'}
         </Text>
@@ -123,6 +128,7 @@ export default function CameraTagSendCard({
               styles.chip,
               quickTags.includes(tag) && styles.chipSelected,
             ]}
+            hoverColor={colors.amber}
             onPress={() => {
               if (quickTags.includes(tag)) {
                 setQuickTags(quickTags.filter((t) => t !== tag))
@@ -149,7 +155,11 @@ export default function CameraTagSendCard({
         </Text>
       )}
 
-      <AnimatedPressable style={styles.sendButton} onPress={handleSend}>
+      <AnimatedPressable
+        style={styles.sendButton}
+        onPress={handleSend}
+        hoverColor={colors.amber}
+      >
         <Text style={styles.sendButtonText}>
           {sendLabel || '✅ CONFIRM & SEND'}
         </Text>
@@ -161,12 +171,14 @@ export default function CameraTagSendCard({
 const styles = StyleSheet.create({
   container: {
     padding: 20,
-    backgroundColor: '#0f172a',
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    ...raisedShadow,
   },
   cameraButton: {
     backgroundColor: '#10B981',
     padding: 12,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     marginBottom: 12,
     borderWidth: 1,
@@ -185,38 +197,42 @@ const styles = StyleSheet.create({
   preview: {
     width: '100%',
     height: 200,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 12,
+    ...raisedShadow,
   },
   chipsContainer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
     marginBottom: 12,
   },
   chip: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: colors.surface,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 16,
+    ...raisedShadow,
   },
   chipSelected: {
-    backgroundColor: '#111827',
+    backgroundColor: colors.gold,
   },
   chipText: {
-    color: '#111827',
+    color: colors.heading,
   },
   input: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: colors.surface,
     padding: 12,
-    borderRadius: 6,
-    color: '#FFFFFF',
+    borderRadius: 16,
+    color: colors.heading,
     fontSize: 16,
     marginBottom: 12,
+    ...insetSurface,
   },
   sendButton: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: colors.gold,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 20,
     borderWidth: 1,
@@ -228,12 +244,12 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   sendButtonText: {
-    color: '#111827',
+    color: colors.heading,
     fontSize: 16,
     fontWeight: '600',
   },
   chipPreview: {
-    color: '#94A3B8',
+    color: colors.muted,
     fontSize: 12,
     marginBottom: 12,
   },

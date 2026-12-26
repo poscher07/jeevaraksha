@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
+import { colors, insetSurface, raisedShadow } from '../components/SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 
 export default function LineManDashboard() {
@@ -96,6 +97,7 @@ export default function LineManDashboard() {
           <AnimatedPressable
             style={styles.recordsButton}
             onPress={() => router.push('/records')}
+            hoverColor={colors.amber}
           >
             <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
           </AnimatedPressable>
@@ -117,7 +119,7 @@ export default function LineManDashboard() {
         <Text style={styles.label}>Feeder line</Text>
         <TextInput
           placeholder="e.g., F10"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={colors.muted}
           value={feederLine}
           onChangeText={setFeederLine}
           style={styles.input}
@@ -126,14 +128,18 @@ export default function LineManDashboard() {
         <Text style={styles.label}>Fault description</Text>
         <TextInput
           placeholder="Describe the issue"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={colors.muted}
           value={faultMessage}
           onChangeText={setFaultMessage}
           style={[styles.input, styles.multilineInput]}
           autoCapitalize="sentences"
           multiline
         />
-        <AnimatedPressable style={styles.primaryButton} onPress={handleSendRequest}>
+        <AnimatedPressable
+          style={styles.primaryButton}
+          onPress={handleSendRequest}
+          hoverColor={colors.amber}
+        >
           <Text style={styles.primaryButtonText}>Send request</Text>
         </AnimatedPressable>
       </View>
@@ -183,6 +189,7 @@ export default function LineManDashboard() {
                     <View style={styles.approvalGate}>
                       <AnimatedPressable
                         style={styles.approveButton}
+                        hoverColor={colors.emerald}
                         onPress={() => {
                           approveDisconnect(record.id)
                           setRejectingRequestId(null)
@@ -192,6 +199,7 @@ export default function LineManDashboard() {
                       </AnimatedPressable>
                       <AnimatedPressable
                         style={styles.rejectButton}
+                        hoverColor={colors.crimson}
                         onPress={() =>
                           setRejectingRequestId(
                             rejectingRequestId === record.id ? null : record.id
@@ -204,6 +212,7 @@ export default function LineManDashboard() {
                         <View style={styles.rejectionReasons}>
                           <AnimatedPressable
                             style={styles.reasonButton}
+                            hoverColor={colors.crimson}
                             onPress={() => {
                               rejectDisconnect(record.id, 'Wrong line disconnected')
                               setRejectingRequestId(null)
@@ -215,6 +224,7 @@ export default function LineManDashboard() {
                           </AnimatedPressable>
                           <AnimatedPressable
                             style={styles.reasonButton}
+                            hoverColor={colors.crimson}
                             onPress={() => {
                               rejectDisconnect(
                                 record.id,
@@ -249,6 +259,7 @@ export default function LineManDashboard() {
                 <AnimatedPressable
                   style={styles.primaryButton}
                   onPress={() => setCameraRequestId(record.id)}
+                  hoverColor={colors.amber}
                 >
                   <Text style={styles.primaryButtonText}>Capture completion proof</Text>
                 </AnimatedPressable>
@@ -282,8 +293,14 @@ export default function LineManDashboard() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0f172a' },
-  content: { padding: 20 },
+  container: { flex: 1, backgroundColor: colors.surface },
+  content: {
+    padding: 20,
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+    overflow: 'visible',
+  },
   header: { marginBottom: 20 },
   headerRow: {
     flexDirection: 'row',
@@ -292,39 +309,41 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   headerIdentity: { flex: 1, flexShrink: 1 },
-  title: { fontSize: 28, color: '#F59E0B', fontWeight: 'bold' },
-  subheader: { fontSize: 16, color: '#FFFFFF', marginTop: 4 },
-  code: { color: '#94A3B8', fontSize: 14, marginTop: 2 },
+  title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
+  subheader: { fontSize: 16, color: colors.text, marginTop: 4 },
+  code: { color: colors.muted, fontSize: 14, marginTop: 2 },
   connection: { fontSize: 13, marginTop: 10, textAlign: 'center' },
-  online: { color: '#34D399' },
-  offline: { color: '#FBBF24' },
+  online: { color: '#059669' },
+  offline: { color: colors.amber },
   connectionError: {
-    color: '#FCA5A5',
+    color: '#B91C1C',
     fontSize: 12,
     marginTop: 6,
     textAlign: 'center',
   },
   card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: colors.surface,
     padding: 18,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 16,
+    ...raisedShadow,
   },
-  sectionTitle: { fontSize: 18, color: '#F59E0B', marginBottom: 14 },
-  label: { color: '#FFFFFF', fontSize: 14, marginBottom: 6 },
+  sectionTitle: { fontSize: 18, color: colors.heading, marginBottom: 14 },
+  label: { color: colors.text, fontSize: 14, marginBottom: 6 },
   input: {
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: colors.surface,
     padding: 12,
-    borderRadius: 6,
-    color: '#FFFFFF',
+    borderRadius: 16,
+    color: colors.heading,
     fontSize: 16,
     marginBottom: 14,
+    ...insetSurface,
   },
   multilineInput: { minHeight: 84, textAlignVertical: 'top' },
   primaryButton: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: colors.gold,
     padding: 13,
-    borderRadius: 7,
+    borderRadius: 16,
     alignItems: 'center',
     marginTop: 8,
     borderWidth: 1,
@@ -335,31 +354,32 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 5,
   },
-  primaryButtonText: { color: '#111827', fontSize: 15, fontWeight: '600' },
-  emptyText: { color: '#94A3B8', textAlign: 'center', paddingVertical: 12 },
+  primaryButtonText: { color: colors.heading, fontSize: 15, fontWeight: '600' },
+  emptyText: { color: colors.muted, textAlign: 'center', paddingVertical: 12 },
   recordCard: {
-    backgroundColor: '#1e293b',
+    backgroundColor: colors.surface,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 16,
     marginBottom: 12,
+    ...raisedShadow,
   },
-  recordTitle: { color: '#F59E0B', fontSize: 16, fontWeight: '600' },
-  recordText: { color: '#FFFFFF', fontSize: 14, marginTop: 6 },
-  recordMeta: { color: '#94A3B8', fontSize: 12, marginTop: 8 },
+  recordTitle: { color: colors.amber, fontSize: 16, fontWeight: '600' },
+  recordText: { color: colors.text, fontSize: 14, marginTop: 6 },
+  recordMeta: { color: colors.muted, fontSize: 12, marginTop: 8 },
   proofSection: { marginTop: 12 },
   approvalGate: { marginTop: 14, gap: 8 },
   approveButton: {
-    backgroundColor: '#059669',
+    backgroundColor: colors.emerald,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#6EE7B7',
   },
   rejectButton: {
-    backgroundColor: '#B91C1C',
+    backgroundColor: colors.crimson,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 16,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#FCA5A5',
@@ -367,42 +387,43 @@ const styles = StyleSheet.create({
   gateButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   rejectionReasons: { gap: 8, marginTop: 2 },
   reasonButton: {
-    backgroundColor: '#7F1D1D',
+    backgroundColor: '#FEE2E2',
     padding: 12,
-    borderRadius: 7,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#EF4444',
   },
-  reasonButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  reasonButtonText: { color: '#B91C1C', fontSize: 14, fontWeight: '600' },
   waitingCard: {
     marginTop: 12,
     padding: 12,
-    backgroundColor: '#7F1D1D',
-    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#EF4444',
   },
-  waitingText: { color: '#FEE2E2', fontSize: 14, fontWeight: '700' },
-  proofTitle: { color: '#F59E0B', fontSize: 14, fontWeight: '600' },
+  waitingText: { color: '#991B1B', fontSize: 14, fontWeight: '700' },
+  proofTitle: { color: colors.heading, fontSize: 14, fontWeight: '600' },
   proofPhoto: {
     width: '100%',
     height: 220,
-    borderRadius: 8,
+    borderRadius: 16,
     marginTop: 8,
+    ...raisedShadow,
   },
   recordsButton: {
     paddingHorizontal: 12,
     paddingVertical: 11,
     alignItems: 'center',
-    backgroundColor: '#1e293b',
-    borderRadius: 9,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: colors.amber,
     shadowColor: '#F59E0B',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.55,
     shadowRadius: 12,
     elevation: 7,
   },
-  recordsButtonText: { color: '#FCD34D', fontSize: 13, fontWeight: '700' },
+  recordsButtonText: { color: colors.amber, fontSize: 13, fontWeight: '700' },
 })
