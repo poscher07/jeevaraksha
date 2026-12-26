@@ -23,7 +23,7 @@ export default function WelcomeScreen() {
     <View style={styles.overlay}>
         <AnimatedEntrance style={styles.content}>
           <Image
-            source={require('../assets/jeevaraksha-logo.png')}
+            source={require('../assets/logo.png')}
             style={styles.logo}
             resizeMode="contain"
           />
@@ -58,6 +58,8 @@ const styles = StyleSheet.create({
     width: 176,
     height: 176,
     marginBottom: 16,
+    borderRadius: 16,
+    ...raisedShadow,
   },
   branding: {
     fontSize: Math.min(42, SCREEN_WIDTH * 0.09),

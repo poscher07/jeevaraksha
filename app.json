@@ -4,7 +4,7 @@
     "slug": "jeevaraksha",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/jeevaraksha-logo.png",
+    "icon": "./assets/logo.png",
     "userInterfaceStyle": "light",
     "scheme": "jeevaraksha",
     "plugins": [
@@ -19,7 +19,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/jeevaraksha-logo.png",
+          "image": "./assets/logo.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#E6EBF1"
@@ -34,13 +34,13 @@
         "CAMERA"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6EBF1",
-        "foregroundImage": "./assets/jeevaraksha-logo.png"
+        "backgroundColor": "#1E2D5B",
+        "foregroundImage": "./assets/logo.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/logo.png"
     }
   }
 }
