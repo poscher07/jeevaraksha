@@ -192,6 +192,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 20,
+    paddingBottom: 112,
     justifyContent: 'center',
     width: '100%',
     maxWidth: 480,

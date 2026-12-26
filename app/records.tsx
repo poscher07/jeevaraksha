@@ -9,7 +9,6 @@ import {
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { AnimatedPressable } from '../components/AnimatedFeedback'
-import AppGuideChatBot from '../components/AppGuideChatBot'
 import { colors, raisedShadow } from '../components/SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 import type { SafetyProof } from '../types/grid'
@@ -86,7 +85,6 @@ export default function RecordsScreen() {
   }
 
   return (
-    <>
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <AnimatedPressable
         style={styles.backButton}
@@ -181,8 +179,6 @@ export default function RecordsScreen() {
         </Text>
       </AnimatedPressable>
     </ScrollView>
-    <AppGuideChatBot />
-    </>
   )
 }
 

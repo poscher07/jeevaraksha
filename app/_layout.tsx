@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
-import { AppState } from 'react-native'
+import { AppState, StyleSheet, View } from 'react-native'
 import { Stack } from 'expo-router'
+import AppGuideChatBot from '../components/AppGuideChatBot'
 import { useGridStore } from '../store/useGridStore'
 
 export default function RootLayout() {
@@ -15,10 +16,17 @@ export default function RootLayout() {
   }, [])
 
   return (
-    <Stack
-      screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
-    >
-      <Stack.Screen name="index" options={{ animation: 'fade_from_bottom' }} />
-    </Stack>
+    <View style={styles.container}>
+      <Stack
+        screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
+      >
+        <Stack.Screen name="index" options={{ animation: 'fade_from_bottom' }} />
+      </Stack>
+      <AppGuideChatBot />
+    </View>
   )
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+})

@@ -34,7 +34,7 @@ type Guide = {
 
 type ChatMessage =
   | { id: number; kind: 'user'; text: string }
-  | { id: number; kind: 'welcome' | 'unknown' }
+  | { id: number; kind: 'welcome' | 'greeting' | 'unknown' }
   | { id: number; kind: 'guide'; guideId: GuideId }
 
 const languageOptions: readonly { code: Language; label: string }[] = [
@@ -45,30 +45,52 @@ const languageOptions: readonly { code: Language; label: string }[] = [
 
 const copy: Record<
   Language,
-  { welcome: string; placeholder: string; unknown: string }
+  { welcome: string; greeting: string; placeholder: string; unknown: string }
 > = {
   en: {
     welcome:
-      'Hello! I’m the Jeeva Raksha App Guide. Ask about login, line requests, photo proof, reports, or offline sync.',
+      'Hello! I’m Xyraa, your Jeeva Raksha Guide. How can I help you today?',
+    greeting:
+      'Hi! Welcome to Jeeva Raksha. How can I help you today?',
     placeholder: 'Ask a question about using the app…',
     unknown:
-      'I couldn’t match that to a guide. Try one of the topics below, or ask about login, requests, proof photos, reports, or sync.',
+      'I couldn’t match that to a guide. Try one of the help topics above, or ask about login, requests, proof photos, reports, or sync.',
   },
   kn: {
     welcome:
-      'ನಮಸ್ಕಾರ! ಇದು Jeeva Raksha ಅಪ್ಲಿಕೇಶನ್ ಮಾರ್ಗದರ್ಶಿ. ಲಾಗಿನ್, ಲೈನ್ ವಿನಂತಿ, ಫೋಟೋ ಪುರಾವೆ, ವರದಿ ಅಥವಾ ಆಫ್‌ಲೈನ್ ಸಿಂಕ್ ಕುರಿತು ಕೇಳಿ.',
+      'ನಮಸ್ಕಾರ! ನಾನು ನಿಮ್ಮ Jeeva Raksha ಮಾರ್ಗದರ್ಶಿ Xyraa. ಇಂದು ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?',
+    greeting:
+      'ನಮಸ್ಕಾರ! Jeeva Raksha ಗೆ ಸ್ವಾಗತ. ನಿಮಗೆ ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?',
     placeholder: 'ಅಪ್ಲಿಕೇಶನ್ ಬಳಕೆಯ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ…',
     unknown:
-      'ಈ ಪ್ರಶ್ನೆಗೆ ಮಾರ್ಗದರ್ಶಿಯಲ್ಲಿ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ಕೆಳಗಿನ ವಿಷಯಗಳಲ್ಲಿ ಒಂದನ್ನು ಆಯ್ಕೆಮಾಡಿ ಅಥವಾ ಲಾಗಿನ್, ವಿನಂತಿ, ಫೋಟೋ ಪುರಾವೆ, ವರದಿ ಅಥವಾ ಸಿಂಕ್ ಕುರಿತು ಕೇಳಿ.',
+      'ಈ ಪ್ರಶ್ನೆಗೆ ಮಾರ್ಗದರ್ಶಿಯಲ್ಲಿ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ಮೇಲಿನ ಸಹಾಯ ವಿಷಯಗಳಲ್ಲಿ ಒಂದನ್ನು ಆಯ್ಕೆಮಾಡಿ ಅಥವಾ ಲಾಗಿನ್, ವಿನಂತಿ, ಫೋಟೋ ಪುರಾವೆ, ವರದಿ ಅಥವಾ ಸಿಂಕ್ ಕುರಿತು ಕೇಳಿ.',
   },
   hi: {
     welcome:
-      'नमस्ते! यह Jeeva Raksha ऐप गाइड है। लॉगिन, लाइन अनुरोध, फोटो प्रमाण, रिपोर्ट या ऑफ़लाइन सिंक के बारे में पूछें।',
+      'नमस्ते! मैं आपकी Jeeva Raksha गाइड Xyraa हूँ। आज मैं आपकी कैसे मदद करूँ?',
+    greeting:
+      'नमस्ते! Jeeva Raksha में आपका स्वागत है। मैं आपकी कैसे मदद करूँ?',
     placeholder: 'ऐप इस्तेमाल करने के बारे में पूछें…',
     unknown:
-      'इस सवाल के लिए गाइड नहीं मिली। नीचे दिए विषयों में से चुनें या लॉगिन, अनुरोध, फोटो प्रमाण, रिपोर्ट या सिंक के बारे में पूछें।',
+      'इस सवाल के लिए गाइड नहीं मिली। ऊपर दिए मदद के विषयों में से चुनें या लॉगिन, अनुरोध, फोटो प्रमाण, रिपोर्ट या सिंक के बारे में पूछें।',
   },
 }
+
+const greetingPhrases = [
+  'hi',
+  'hello',
+  'hey',
+  'good morning',
+  'good evening',
+  'namaste',
+  'namaskara',
+  'ನಮಸ್ಕಾರ',
+  'ಹಾಯ್',
+  'ಹಲೋ',
+  'नमस्ते',
+  'हाय',
+  'हेलो',
+]
 
 const guideOrder: readonly GuideId[] = [
   'login',
@@ -87,9 +109,9 @@ const guides: Record<GuideId, Guide> = {
       hi: 'स्टेशन लॉगिन और भूमिका चयन',
     },
     chip: {
-      en: 'Station login',
-      kn: 'ಸ್ಟೇಷನ್ ಲಾಗಿನ್',
-      hi: 'स्टेशन लॉगिन',
+      en: 'Station code & role',
+      kn: 'ಸ್ಟೇಷನ್ ಕೋಡ್ ಮತ್ತು ಪಾತ್ರ',
+      hi: 'स्टेशन कोड और भूमिका',
     },
     keywords: [
       'login',
@@ -449,6 +471,18 @@ function findGuide(query: string): GuideId | null {
   return bestMatch
 }
 
+function isGreeting(query: string): boolean {
+  const normalizedQuery = normalizeQuery(query)
+    .replace(/[.,!?;:।॥]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const surroundedQuery = ` ${normalizedQuery} `
+
+  return greetingPhrases.some((phrase) =>
+    surroundedQuery.includes(` ${phrase} `)
+  )
+}
+
 export default function AppGuideChatBot() {
   const [visible, setVisible] = useState(false)
   const [language, setLanguage] = useState<Language>('en')
@@ -469,11 +503,27 @@ export default function AppGuideChatBot() {
       kind: 'user',
       text: question,
     }
-    const assistantMessage: ChatMessage = guideId
-      ? { id: nextMessageId.current++, kind: 'guide', guideId }
-      : { id: nextMessageId.current++, kind: 'unknown' }
+    const assistantMessages: ChatMessage[] = []
+    if (isGreeting(question)) {
+      assistantMessages.push({
+        id: nextMessageId.current++,
+        kind: 'greeting',
+      })
+    }
+    if (guideId) {
+      assistantMessages.push({
+        id: nextMessageId.current++,
+        kind: 'guide',
+        guideId,
+      })
+    } else if (assistantMessages.length === 0) {
+      assistantMessages.push({
+        id: nextMessageId.current++,
+        kind: 'unknown',
+      })
+    }
 
-    setMessages((current) => [...current, userMessage, assistantMessage])
+    setMessages((current) => [...current, userMessage, ...assistantMessages])
     setDraft('')
   }
 
@@ -485,13 +535,13 @@ export default function AppGuideChatBot() {
       >
         <AnimatedPressable
           accessibilityRole="button"
-          accessibilityLabel="Open App Guide"
+          accessibilityLabel="Ask Xyraa"
           containerStyle={styles.triggerPosition}
           style={styles.trigger}
           onPress={() => setVisible(true)}
           hoverColor={colors.amber}
         >
-          <Text style={styles.triggerText}>App Guide</Text>
+          <Text style={styles.triggerText}>Ask Xyraa</Text>
         </AnimatedPressable>
       </View>
 
@@ -505,7 +555,7 @@ export default function AppGuideChatBot() {
         <View style={styles.backdrop}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close App Guide"
+            accessibilityLabel="Close Xyraa"
             style={StyleSheet.absoluteFill}
             onPress={() => setVisible(false)}
           />
@@ -516,10 +566,12 @@ export default function AppGuideChatBot() {
           >
             <View style={styles.panel}>
               <View style={styles.header}>
-                <Text style={styles.headerTitle}>App Guide</Text>
+                <Text style={styles.headerTitle}>
+                  Xyraa • Jeeva Raksha Guide
+                </Text>
                 <AnimatedPressable
                   accessibilityRole="button"
-                  accessibilityLabel="Close App Guide"
+                  accessibilityLabel="Close Xyraa"
                   onPress={() => setVisible(false)}
                   style={styles.closeButton}
                   hoverColor={colors.amber}
@@ -548,23 +600,6 @@ export default function AppGuideChatBot() {
                       ]}
                     >
                       {option.label}
-                    </Text>
-                  </AnimatedPressable>
-                ))}
-              </View>
-
-              <View style={styles.quickQuestions}>
-                {guideOrder.map((guideId) => (
-                  <AnimatedPressable
-                    key={guideId}
-                    style={styles.quickQuestion}
-                    onPress={() =>
-                      submitQuestion(guides[guideId].chip[language], guideId)
-                    }
-                    hoverColor={colors.amber}
-                  >
-                    <Text style={styles.quickQuestionText}>
-                      {guides[guideId].chip[language]}
                     </Text>
                   </AnimatedPressable>
                 ))}
@@ -609,11 +644,38 @@ export default function AppGuideChatBot() {
                           )}
                         </>
                       ) : (
-                        <Text style={styles.assistantMessage}>
-                          {message.kind === 'welcome'
-                            ? copy[language].welcome
-                            : copy[language].unknown}
-                        </Text>
+                        <>
+                          <Text style={styles.assistantMessage}>
+                            {message.kind === 'welcome'
+                              ? copy[language].welcome
+                              : message.kind === 'greeting'
+                                ? copy[language].greeting
+                                : copy[language].unknown}
+                          </Text>
+                          {(message.kind === 'welcome' ||
+                            message.kind === 'greeting') && (
+                            <View style={styles.greetingChips}>
+                              {guideOrder.map((guideId) => (
+                                <AnimatedPressable
+                                  key={guideId}
+                                  containerStyle={styles.quickQuestionContainer}
+                                  style={styles.quickQuestion}
+                                  onPress={() =>
+                                    submitQuestion(
+                                      guides[guideId].chip[language],
+                                      guideId
+                                    )
+                                  }
+                                  hoverColor={colors.amber}
+                                >
+                                  <Text style={styles.quickQuestionText}>
+                                    {guides[guideId].chip[language]}
+                                  </Text>
+                                </AnimatedPressable>
+                              ))}
+                            </View>
+                          )}
+                        </>
                       )}
                     </View>
                   )
@@ -674,7 +736,7 @@ const styles = StyleSheet.create({
   triggerPosition: {
     position: 'absolute',
     right: 20,
-    bottom: Platform.OS === 'web' ? 20 : 64,
+    bottom: 24,
   },
   triggerText: {
     color: colors.heading,
@@ -764,11 +826,15 @@ const styles = StyleSheet.create({
     color: colors.heading,
     fontWeight: '700',
   },
-  quickQuestions: {
+  greetingChips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 8,
+    marginTop: 10,
+  },
+  quickQuestionContainer: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
   },
   quickQuestion: {
     paddingHorizontal: 10,
