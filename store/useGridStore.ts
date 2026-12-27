@@ -528,54 +528,151 @@ const restoreSosAlerts = async (localCode: string) => {
   })
 }
 
+const applySosCommandResult = (
+  command: PendingSosCommand,
+  result: unknown
+) => {
+  if (typeof result !== 'object' || result === null) {
+    throw new Error('The station server returned an invalid SOS update.')
+  }
+  if ('ok' in result && result.ok === false) {
+    const message =
+      'message' in result && typeof result.message === 'string'
+        ? result.message
+        : 'The station server rejected the SOS update.'
+    throw new Error(message)
+  }
+  if (!('sosAlerts' in result)) {
+    throw new Error('The station server returned an invalid SOS update.')
+  }
+  applyServerSosAlerts(command.stationCode, result.sosAlerts)
+  const index = pendingSosCommands.findIndex(
+    (pending) =>
+      pending.action === command.action &&
+      pending.stationCode === command.stationCode &&
+      pending.alert.id === command.alert.id
+  )
+  if (index >= 0) pendingSosCommands.splice(index, 1)
+}
+
+const postSosCommandOverSocket = async (
+  command: PendingSosCommand
+): Promise<unknown> => {
+  const socket = getStationSocket()
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timeout = setTimeout(() => {
+      finish(new Error('Timed out waiting for the station SOS socket.'))
+    }, 10000)
+    const finish = (error: Error | null, result?: unknown) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      socket.off('connect', onConnected)
+      if (error) {
+        reject(error)
+      } else {
+        resolve(result)
+      }
+    }
+    const onConnected = () => {
+      if (useGridStore.getState().localCode !== command.stationCode) {
+        finish(new Error('The active station changed before SOS could sync.'))
+        return
+      }
+      socket.emit('join_station', { localCode: command.stationCode })
+      socket.emit(
+        'sos:create',
+        {
+          ...command.alert,
+          localCode: command.stationCode,
+          stationCode: command.stationCode,
+          status: 'ACTIVE',
+          acknowledgedAt: undefined,
+        },
+        (result: unknown) => finish(null, result)
+      )
+    }
+
+    if (socket.connected) {
+      onConnected()
+    } else {
+      socket.once('connect', onConnected)
+      socket.connect()
+    }
+  })
+}
+
 const postSosCommand = async (command: PendingSosCommand) => {
   const commandKey = `${command.action}:${command.stationCode}:${command.alert.id}`
   if (sosCommandsInFlight.has(commandKey)) return
   sosCommandsInFlight.add(commandKey)
   try {
-    const endpoint =
+    const stationCode = encodeURIComponent(command.stationCode)
+    const alertId = encodeURIComponent(command.alert.id)
+    const endpoints =
       command.action === 'trigger'
-        ? `${BACKEND_URL}/api/sos`
-        : `${BACKEND_URL}/api/sos/${encodeURIComponent(command.alert.id)}/acknowledge`
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        command.action === 'trigger'
-          ? {
-              ...command.alert,
-              status: 'ACTIVE',
-              acknowledgedAt: undefined,
-            }
-          : { stationCode: command.stationCode }
-      ),
-    })
-    const result = await parseJsonSafe(response)
-    if (!response.ok) {
-      const message =
-        typeof result === 'object' &&
-        result !== null &&
-        'message' in result &&
-        typeof result.message === 'string'
-          ? result.message
-          : `Station server returned HTTP ${response.status}.`
-      throw new Error(message)
+        ? [
+            `${BACKEND_URL}/api/sos`,
+            `${BACKEND_URL}/api/stations/${stationCode}/sos`,
+          ]
+        : [
+            `${BACKEND_URL}/api/sos/${alertId}/acknowledge`,
+            `${BACKEND_URL}/api/stations/${stationCode}/sos/${alertId}/acknowledge`,
+          ]
+    let lastError: Error | null = null
+    let shouldUseSocketFallback = false
+
+    for (const endpoint of endpoints) {
+      let response: Response
+      try {
+        response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            command.action === 'trigger'
+              ? {
+                  ...command.alert,
+                  status: 'ACTIVE',
+                  acknowledgedAt: undefined,
+                }
+              : { stationCode: command.stationCode }
+          ),
+        })
+      } catch (error) {
+        lastError =
+          error instanceof Error ? error : new Error('SOS request failed.')
+        shouldUseSocketFallback = command.action === 'trigger'
+        break
+      }
+
+      if (response.status === 404) {
+        lastError = new Error('Station server returned HTTP 404.')
+        shouldUseSocketFallback = command.action === 'trigger'
+        continue
+      }
+
+      const result = await parseJsonSafe(response)
+      if (!response.ok) {
+        const message =
+          typeof result === 'object' &&
+          result !== null &&
+          'message' in result &&
+          typeof result.message === 'string'
+            ? result.message
+            : `Station server returned HTTP ${response.status}.`
+        throw new Error(message)
+      }
+      applySosCommandResult(command, result)
+      return
     }
-    if (
-      typeof result !== 'object' ||
-      result === null ||
-      !('sosAlerts' in result)
-    ) {
-      throw new Error('The station server returned an invalid SOS update.')
+
+    if (shouldUseSocketFallback) {
+      const result = await postSosCommandOverSocket(command)
+      applySosCommandResult(command, result)
+      return
     }
-    applyServerSosAlerts(command.stationCode, result.sosAlerts)
-    const index = pendingSosCommands.findIndex(
-      (pending) =>
-        pending.action === command.action &&
-        pending.stationCode === command.stationCode &&
-        pending.alert.id === command.alert.id
-    )
-    if (index >= 0) pendingSosCommands.splice(index, 1)
+    throw lastError || new Error('Unable to sync SOS with the station server.')
   } finally {
     sosCommandsInFlight.delete(commandKey)
   }

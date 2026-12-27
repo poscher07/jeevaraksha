@@ -473,6 +473,109 @@ test('SOS alerts persist per station and broadcast trigger and acknowledgment ev
   await new Promise((resolve) => restartedService.io.close(resolve))
 })
 
+test('station-scoped SOS routes and Socket.IO fallback persist and broadcast alerts', async (context) => {
+  const service = createTestServer(context)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+  const client = createClient(`http://127.0.0.1:${address.port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+  })
+  context.after(async () => {
+    client.disconnect()
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+  await new Promise((resolve, reject) => {
+    client.once('connect', resolve)
+    client.once('connect_error', reject)
+  })
+
+  const initialRecords = nextEvent(client, 'station_records')
+  client.emit('join_station', { localCode: '577202' })
+  assert.deepEqual((await initialRecords).sosAlerts, [])
+
+  const aliasTriggered = nextEvent(client, 'sos:triggered')
+  const createdAt = new Date().toISOString()
+  const createResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/stations/577202/sos`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'sos-alert-alias',
+        stationCode: '577202',
+        linemanName: 'Ravi Kumar',
+        feederId: 'Feeder 1',
+        triggerType: 'MANUAL_SOS',
+        createdAt,
+      }),
+    }
+  )
+  assert.equal(createResponse.status, 200)
+  assert.equal((await aliasTriggered).id, 'sos-alert-alias')
+
+  const aliasAcknowledged = nextEvent(client, 'sos:acknowledged')
+  const acknowledgeResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/stations/577202/sos/sos-alert-alias/acknowledge`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stationCode: '577202' }),
+    }
+  )
+  assert.equal(acknowledgeResponse.status, 200)
+  assert.equal((await acknowledgeResponse.json()).alert.status, 'ACKNOWLEDGED')
+  assert.equal((await aliasAcknowledged).status, 'ACKNOWLEDGED')
+
+  const socketTriggered = nextEvent(client, 'sos:triggered')
+  const socketResultPromise = new Promise((resolve, reject) => {
+    const timeout = setTimeout(
+      () => reject(new Error('Timed out waiting for sos:create acknowledgment.')),
+      5000
+    )
+    client.emit(
+      'sos:create',
+      {
+        id: 'sos-alert-socket',
+        localCode: '577202',
+        stationCode: '577202',
+        linemanName: 'Ravi Kumar',
+        feederId: 'Feeder 1',
+        triggerType: 'FALL_IMPACT',
+        createdAt: new Date().toISOString(),
+      },
+      (result) => {
+        clearTimeout(timeout)
+        resolve(result)
+      }
+    )
+  })
+  const [triggeredAlert, socketResult] = await Promise.all([
+    socketTriggered,
+    socketResultPromise,
+  ])
+  assert.equal(socketResult.ok, true, socketResult.message)
+  assert.equal(socketResult.alert.id, 'sos-alert-socket')
+  assert.equal(triggeredAlert.id, 'sos-alert-socket')
+
+  const stationResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/stations/577202`
+  )
+  const station = await stationResponse.json()
+  assert.equal(station.sosAlerts.length, 2)
+  assert.equal(
+    station.sosAlerts.find((alert) => alert.id === 'sos-alert-socket').status,
+    'ACTIVE'
+  )
+
+  const joinedRecords = nextEvent(client, 'station_records')
+  const joinedSosState = nextEvent(client, 'sos:state')
+  client.emit('join_station', { localCode: '577202' })
+  assert.equal((await joinedRecords).sosAlerts.length, 2)
+  assert.equal((await joinedSosState).sosAlerts.length, 2)
+})
+
 test('unknown API routes return a JSON 404', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')

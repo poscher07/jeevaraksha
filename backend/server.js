@@ -590,6 +590,83 @@ function createJeevaServer({
     })
   }
 
+  const getSosStationCode = (request) => {
+    const pathCode = request.params.code
+    const bodyCode = request.body?.stationCode
+    if (pathCode !== undefined) {
+      const stationCode = normalizeLocalCode(pathCode)
+      if (
+        bodyCode !== undefined &&
+        normalizeLocalCode(bodyCode) !== stationCode
+      ) {
+        throw new Error('stationCode must match the station code in the path.')
+      }
+      return stationCode
+    }
+    return normalizeLocalCode(bodyCode)
+  }
+
+  const saveSosAlert = (stationCode, payload) => {
+    const alert = normalizeSosAlert(
+      { ...payload, status: 'ACTIVE', acknowledgedAt: undefined },
+      stationCode
+    )
+    const alerts = getSosAlerts(stationCode)
+    const existing = alerts.find((item) => item.id === alert.id)
+    if (existing) {
+      return { alert: existing, sosAlerts: alerts }
+    }
+
+    stationSosAlerts.set(stationCode, [alert, ...alerts])
+    try {
+      persistStationRecords()
+    } catch (error) {
+      stationSosAlerts.set(stationCode, alerts)
+      throw error
+    }
+    io.to(stationCode).emit('sos:triggered', alert)
+    io.to(stationCode).emit('sos:state', {
+      stationCode,
+      sosAlerts: getSosAlerts(stationCode),
+    })
+    return {
+      alert,
+      sosAlerts: getSosAlerts(stationCode),
+    }
+  }
+
+  const saveSosAcknowledgment = (stationCode, id) => {
+    const alertId = requireString(id, 'id', 128)
+    const alerts = getSosAlerts(stationCode)
+    const alert = alerts.find((item) => item.id === alertId)
+    if (!alert) throw new Error('SOS alert was not found for this station.')
+    if (alert.status === 'ACKNOWLEDGED') {
+      return { alert, sosAlerts: alerts }
+    }
+
+    const updated = {
+      ...alert,
+      status: 'ACKNOWLEDGED',
+      acknowledgedAt: new Date().toISOString(),
+    }
+    stationSosAlerts.set(
+      stationCode,
+      alerts.map((item) => (item.id === alertId ? updated : item))
+    )
+    try {
+      persistStationRecords()
+    } catch (error) {
+      stationSosAlerts.set(stationCode, alerts)
+      throw error
+    }
+    io.to(stationCode).emit('sos:acknowledged', updated)
+    io.to(stationCode).emit('sos:state', {
+      stationCode,
+      sosAlerts: getSosAlerts(stationCode),
+    })
+    return { alert: updated, sosAlerts: getSosAlerts(stationCode) }
+  }
+
   app.get('/api/stations/:code', (request, response) => {
     try {
       sendStationState(response, normalizeLocalCode(request.params.code))
@@ -600,78 +677,43 @@ function createJeevaServer({
     }
   })
 
-  app.post('/api/sos', (request, response) => {
+  const handleCreateSos = (request, response) => {
     try {
       const payload = request.body || {}
-      const stationCode = normalizeLocalCode(payload.stationCode)
-      const alert = normalizeSosAlert(
-        { ...payload, status: 'ACTIVE', acknowledgedAt: undefined },
-        stationCode
-      )
-      const alerts = getSosAlerts(stationCode)
-      const existing = alerts.find((item) => item.id === alert.id)
-      if (existing) {
-        response.json({ ok: true, alert: existing, sosAlerts: alerts })
-        return
-      }
-      stationSosAlerts.set(stationCode, [alert, ...alerts])
-      try {
-        persistStationRecords()
-      } catch (error) {
-        stationSosAlerts.set(stationCode, alerts)
-        throw error
-      }
-      io.to(stationCode).emit('sos:triggered', alert)
-      io.to(stationCode).emit('sos:state', {
-        stationCode,
-        sosAlerts: getSosAlerts(stationCode),
+      const stationCode = getSosStationCode(request)
+      const result = saveSosAlert(stationCode, payload)
+      response.json({
+        ok: true,
+        alert: result.alert,
+        sosAlerts: result.sosAlerts,
       })
-      response.json({ ok: true, alert, sosAlerts: getSosAlerts(stationCode) })
     } catch (error) {
       response.status(400).json({
         message: error instanceof Error ? error.message : 'Invalid SOS alert.',
       })
     }
-  })
+  }
 
-  app.post('/api/sos/:id/acknowledge', (request, response) => {
+  const handleAcknowledgeSos = (request, response) => {
     try {
-      const stationCode = normalizeLocalCode(request.body?.stationCode)
-      const id = requireString(request.params.id, 'id', 128)
-      const alerts = getSosAlerts(stationCode)
-      const alert = alerts.find((item) => item.id === id)
-      if (!alert) throw new Error('SOS alert was not found for this station.')
-      if (alert.status === 'ACKNOWLEDGED') {
-        response.json({ ok: true, alert, sosAlerts: alerts })
-        return
-      }
-      const updated = {
-        ...alert,
-        status: 'ACKNOWLEDGED',
-        acknowledgedAt: new Date().toISOString(),
-      }
-      stationSosAlerts.set(
-        stationCode,
-        alerts.map((item) => (item.id === id ? updated : item))
-      )
-      try {
-        persistStationRecords()
-      } catch (error) {
-        stationSosAlerts.set(stationCode, alerts)
-        throw error
-      }
-      io.to(stationCode).emit('sos:acknowledged', updated)
-      io.to(stationCode).emit('sos:state', {
-        stationCode,
-        sosAlerts: getSosAlerts(stationCode),
+      const stationCode = getSosStationCode(request)
+      const result = saveSosAcknowledgment(stationCode, request.params.id)
+      response.json({
+        ok: true,
+        alert: result.alert,
+        sosAlerts: result.sosAlerts,
       })
-      response.json({ ok: true, alert: updated, sosAlerts: getSosAlerts(stationCode) })
     } catch (error) {
       response.status(400).json({
         message: error instanceof Error ? error.message : 'Unable to acknowledge SOS.',
       })
     }
-  })
+  }
+
+  app.post('/api/sos', handleCreateSos)
+  app.post('/api/stations/:code/sos', handleCreateSos)
+  app.post('/api/sos/:id/acknowledge', handleAcknowledgeSos)
+  app.post('/api/stations/:code/sos/:id/acknowledge', handleAcknowledgeSos)
 
   app.get('/api/records/:localCode', (request, response) => {
     let localCode
@@ -756,6 +798,30 @@ function createJeevaServer({
         stationCode: localCode,
         sosAlerts: getSosAlerts(localCode),
       })
+    })
+
+    socket.on('sos:create', (payload, acknowledge) => {
+      try {
+        const localCode = requireJoinedStation(socket, payload)
+        const result = saveSosAlert(localCode, payload || {})
+        if (typeof acknowledge === 'function') {
+          acknowledge({
+            ok: true,
+            alert: result.alert,
+            sosAlerts: result.sosAlerts,
+          })
+        }
+      } catch (error) {
+        const result = {
+          ok: false,
+          message: error instanceof Error ? error.message : 'Invalid SOS alert.',
+        }
+        if (typeof acknowledge === 'function') {
+          acknowledge(result)
+        } else {
+          socket.emit('station_error', result)
+        }
+      }
     })
 
     socket.on('create_request', (payload) => {
