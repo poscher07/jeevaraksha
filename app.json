@@ -24,6 +24,19 @@
           "resizeMode": "contain",
           "backgroundColor": "#E6EBF1"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Jeeva Raksha to share your location with your station during an SOS."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "ios": {
@@ -31,7 +44,10 @@
     },
     "android": {
       "permissions": [
-        "CAMERA"
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "VIBRATE"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#1E2D5B",

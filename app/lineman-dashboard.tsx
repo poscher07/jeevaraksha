@@ -12,9 +12,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
+import LinemanSOSCard from '../components/LinemanSOSCard'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, insetSurface, raisedShadow } from '../components/SoftTheme'
+import { checkLocationPermissionOnce } from '../utils/location'
 import {
   getLockedByNames,
   selectActiveLocks,
@@ -46,6 +48,9 @@ export default function LineManDashboard() {
   const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null)
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
+  useEffect(() => {
+    void checkLocationPermissionOnce()
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -182,6 +187,13 @@ export default function LineManDashboard() {
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>
+      </AnimatedEntrance>
+
+      <AnimatedEntrance delay={40}>
+        <LinemanSOSCard
+          linemanName={linemanName}
+          feederId={feederId || 'Feeder 1'}
+        />
       </AnimatedEntrance>
 
       <AnimatedEntrance delay={80}>

@@ -10,6 +10,7 @@ import type {
   SafetyProof,
   StationRecord,
 } from '../types/grid'
+import type { SOSAlert, SOSTriggerType } from '../types/sos'
 
 export type {
   CompletionProof,
@@ -21,6 +22,22 @@ export type {
   SafetyProof,
   StationRecord,
 } from '../types/grid'
+export type { SOSAlert, SOSStatus, SOSTriggerType } from '../types/sos'
+
+interface CreateSosAlertInput {
+  linemanName: string
+  spotterName?: string
+  feederId: string
+  triggerType: SOSTriggerType
+  latitude?: number
+  longitude?: number
+}
+
+interface PendingSosCommand {
+  action: 'trigger' | 'acknowledge'
+  stationCode: string
+  alert: SOSAlert
+}
 
 interface CreateRequestInput {
   linemanName: string
@@ -54,6 +71,8 @@ interface GridState {
   name: string
   localCode: string
   records: StationRecord[]
+  sosAlerts: SOSAlert[]
+  activeAlertsCount: number
   isConnected: boolean
   isConnecting: boolean
   connectionError: string | null
@@ -63,6 +82,8 @@ interface GridState {
   joinStation: () => boolean
   reconnectStation: () => void
   startBackgroundSync: () => () => void
+  createSosAlert: (input: CreateSosAlertInput) => string | null
+  acknowledgeSosAlert: (alertId: string) => void
   createRequest: (input: CreateRequestInput) => string | null
   confirmDisconnect: (
     requestId: string,
@@ -83,11 +104,52 @@ const pendingCommands: PendingCommand[] = []
 const recordCacheWrites = new Map<string, Promise<void>>()
 const commandsInFlight = new Set<string>()
 const syncsInFlight = new Set<string>()
+const pendingSosCommands: PendingSosCommand[] = []
+const sosCommandsInFlight = new Set<string>()
 
 const isNumericLocalCode = (code: string) => /^\d+$/.test(code)
 const normalizeLocalCode = (value: unknown) => String(value ?? '').trim()
 const getRecordCacheKey = (localCode: string) =>
   `@jeevaraksha_records_${localCode}`
+const getSosCacheKey = (localCode: string) => `@jeevaraksha_sos_${localCode}`
+
+const sortSosAlerts = (alerts: SOSAlert[]) =>
+  [...alerts].sort(
+    (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt)
+  )
+
+const isSosAlert = (value: unknown): value is SOSAlert =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'stationCode' in value &&
+  typeof value.stationCode === 'string' &&
+  'linemanName' in value &&
+  typeof value.linemanName === 'string' &&
+  'feederId' in value &&
+  typeof value.feederId === 'string' &&
+  'triggerType' in value &&
+  (value.triggerType === 'MANUAL_SOS' ||
+    value.triggerType === 'FALL_IMPACT' ||
+    value.triggerType === 'TIMER_OVERDUE') &&
+  'createdAt' in value &&
+  typeof value.createdAt === 'string' &&
+  'status' in value &&
+  (value.status === 'ACTIVE' || value.status === 'ACKNOWLEDGED') &&
+  (!('spotterName' in value) ||
+    value.spotterName === undefined ||
+    typeof value.spotterName === 'string') &&
+  (!('latitude' in value) ||
+    value.latitude === undefined ||
+    (typeof value.latitude === 'number' && Number.isFinite(value.latitude))) &&
+  (!('longitude' in value) ||
+    value.longitude === undefined ||
+    (typeof value.longitude === 'number' && Number.isFinite(value.longitude))) &&
+  (!('acknowledgedAt' in value) ||
+    value.acknowledgedAt === undefined ||
+    typeof value.acknowledgedAt === 'string')
 
 const parseJsonSafe = async (response: Response): Promise<unknown | null> => {
   const contentType = response.headers.get('content-type')?.toLowerCase() || ''
@@ -344,31 +406,195 @@ const persistRecords = (localCode: string, records: StationRecord[]) => {
 const restoreRecords = async (localCode: string) => {
   const cachedValue = await AsyncStorage.getItem(getRecordCacheKey(localCode))
   if (cachedValue === null) return
-
   const parsedValue: unknown = JSON.parse(cachedValue)
   if (!Array.isArray(parsedValue)) {
     throw new Error('The saved station records are not a valid list.')
   }
-
   const cachedRecords = parsedValue.map((value: unknown) => {
     const record = normalizeLegacyRecord(addLocalCode(value, localCode))
     if (!isStationRecord(record)) {
       throw new Error('A saved station record is missing required fields.')
     }
-
     return {
       ...record,
       dateLabel: record.dateLabel || formatDateLabel(record.requestedAt),
       syncStatus: record.syncStatus || 'SYNCED',
     }
   })
-
   const state = useGridStore.getState()
   if (state.localCode !== localCode) return
-
   const records = mergeRecords(state.records, cachedRecords)
   useGridStore.setState({ records })
   persistRecords(localCode, records)
+}
+
+const persistSosAlerts = (localCode: string, alerts: SOSAlert[]) => {
+  void AsyncStorage.setItem(getSosCacheKey(localCode), JSON.stringify(alerts)).catch(
+    (error: unknown) => {
+      if (useGridStore.getState().localCode !== localCode) return
+      const message = error instanceof Error ? error.message : 'Unknown storage error.'
+      useGridStore.setState({
+        connectionError: `Unable to save local SOS alerts: ${message}`,
+      })
+    }
+  )
+}
+
+const applyServerSosAlerts = (localCode: string, values: unknown) => {
+  if (!Array.isArray(values) || !values.every(isSosAlert)) {
+    throw new Error('The station server returned an invalid SOS alerts list.')
+  }
+  const state = useGridStore.getState()
+  if (state.localCode !== localCode) return
+  const serverById = new Map(values.map((alert) => [alert.id, alert]))
+  const localById = new Map(state.sosAlerts.map((alert) => [alert.id, alert]))
+  const mergedById = new Map<string, SOSAlert>()
+  for (const serverAlert of values) {
+    const pendingAcknowledgment = pendingSosCommands.some(
+      (command) =>
+        command.action === 'acknowledge' &&
+        command.stationCode === localCode &&
+        command.alert.id === serverAlert.id
+    )
+    const localAlert = localById.get(serverAlert.id)
+    mergedById.set(
+      serverAlert.id,
+      pendingAcknowledgment && localAlert?.status === 'ACKNOWLEDGED'
+        ? localAlert
+        : serverAlert
+    )
+  }
+  for (const localAlert of state.sosAlerts) {
+    const isPendingTrigger = pendingSosCommands.some(
+      (command) =>
+        command.action === 'trigger' &&
+        command.stationCode === localCode &&
+        command.alert.id === localAlert.id
+    )
+    if (isPendingTrigger && !serverById.has(localAlert.id)) {
+      mergedById.set(localAlert.id, localAlert)
+    }
+  }
+  const merged = sortSosAlerts([...mergedById.values()])
+  useGridStore.setState({
+    sosAlerts: merged,
+    activeAlertsCount: merged.filter((alert) => alert.status === 'ACTIVE').length,
+  })
+  persistSosAlerts(localCode, merged)
+}
+
+const restoreSosAlerts = async (localCode: string) => {
+  const cachedValue = await AsyncStorage.getItem(getSosCacheKey(localCode))
+  if (cachedValue === null) return
+  const parsedValue: unknown = JSON.parse(cachedValue)
+  if (!Array.isArray(parsedValue) || !parsedValue.every(isSosAlert)) {
+    throw new Error('The saved SOS alerts are not a valid list.')
+  }
+  const state = useGridStore.getState()
+  if (state.localCode !== localCode) return
+  const byId = new Map(state.sosAlerts.map((alert) => [alert.id, alert]))
+  for (const alert of parsedValue) byId.set(alert.id, alert)
+  const alerts = sortSosAlerts([...byId.values()])
+  for (const alert of alerts) {
+    if (
+      !pendingSosCommands.some(
+        (command) =>
+          command.action === 'trigger' &&
+          command.stationCode === localCode &&
+          command.alert.id === alert.id
+      )
+    ) {
+      pendingSosCommands.push({ action: 'trigger', stationCode: localCode, alert })
+    }
+    if (
+      alert.status === 'ACKNOWLEDGED' &&
+      !pendingSosCommands.some(
+        (command) =>
+          command.action === 'acknowledge' &&
+          command.stationCode === localCode &&
+          command.alert.id === alert.id
+      )
+    ) {
+      pendingSosCommands.push({
+        action: 'acknowledge',
+        stationCode: localCode,
+        alert,
+      })
+    }
+  }
+  useGridStore.setState({
+    sosAlerts: alerts,
+    activeAlertsCount: alerts.filter((alert) => alert.status === 'ACTIVE').length,
+  })
+}
+
+const postSosCommand = async (command: PendingSosCommand) => {
+  const commandKey = `${command.action}:${command.stationCode}:${command.alert.id}`
+  if (sosCommandsInFlight.has(commandKey)) return
+  sosCommandsInFlight.add(commandKey)
+  try {
+    const endpoint =
+      command.action === 'trigger'
+        ? `${BACKEND_URL}/api/sos`
+        : `${BACKEND_URL}/api/sos/${encodeURIComponent(command.alert.id)}/acknowledge`
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        command.action === 'trigger'
+          ? {
+              ...command.alert,
+              status: 'ACTIVE',
+              acknowledgedAt: undefined,
+            }
+          : { stationCode: command.stationCode }
+      ),
+    })
+    const result = await parseJsonSafe(response)
+    if (!response.ok) {
+      const message =
+        typeof result === 'object' &&
+        result !== null &&
+        'message' in result &&
+        typeof result.message === 'string'
+          ? result.message
+          : `Station server returned HTTP ${response.status}.`
+      throw new Error(message)
+    }
+    if (
+      typeof result !== 'object' ||
+      result === null ||
+      !('sosAlerts' in result)
+    ) {
+      throw new Error('The station server returned an invalid SOS update.')
+    }
+    applyServerSosAlerts(command.stationCode, result.sosAlerts)
+    const index = pendingSosCommands.findIndex(
+      (pending) =>
+        pending.action === command.action &&
+        pending.stationCode === command.stationCode &&
+        pending.alert.id === command.alert.id
+    )
+    if (index >= 0) pendingSosCommands.splice(index, 1)
+  } finally {
+    sosCommandsInFlight.delete(commandKey)
+  }
+}
+
+const syncSosCommands = async (localCode: string) => {
+  for (const command of [...pendingSosCommands]) {
+    if (command.stationCode !== localCode) continue
+    try {
+      await postSosCommand(command)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown network error.'
+      if (useGridStore.getState().localCode === localCode) {
+        useGridStore.setState({
+          connectionError: `Unable to sync SOS alert: ${message}`,
+        })
+      }
+    }
+  }
 }
 
 const joinConnectedStation = (localCode: string) => {
@@ -551,6 +777,9 @@ const syncStationRecords = async (localCode: string) => {
       throw new Error('The station server returned an invalid records response.')
     }
     applyServerRecords(localCode, result.records)
+    if ('sosAlerts' in result) {
+      applyServerSosAlerts(localCode, result.sosAlerts)
+    }
   } catch (error) {
     if (useGridStore.getState().localCode === localCode) {
       const message = error instanceof Error ? error.message : 'Unknown network error.'
@@ -637,8 +866,50 @@ const getStationSocket = () => {
       }
 
       if (Array.isArray(records)) applyServerRecords(localCode, records)
+      if (
+        typeof payload === 'object' &&
+        payload !== null &&
+        'sosAlerts' in payload
+      ) {
+        applyServerSosAlerts(localCode, payload.sosAlerts)
+      }
     }
   )
+
+  stationSocket.on(
+    'sos:state',
+    (payload: { stationCode?: string; sosAlerts?: unknown }) => {
+      const state = useGridStore.getState()
+      const localCode = normalizeLocalCode(state.localCode)
+      if (
+        normalizeLocalCode(payload.stationCode) !== localCode ||
+        !Array.isArray(payload.sosAlerts)
+      ) {
+        return
+      }
+      applyServerSosAlerts(localCode, payload.sosAlerts)
+    }
+  )
+
+  stationSocket.on('sos:triggered', (alert: unknown) => {
+    if (!isSosAlert(alert)) return
+    const localCode = normalizeLocalCode(useGridStore.getState().localCode)
+    if (alert.stationCode !== localCode) return
+    applyServerSosAlerts(localCode, [
+      ...useGridStore.getState().sosAlerts.filter((item) => item.id !== alert.id),
+      alert,
+    ])
+  })
+
+  stationSocket.on('sos:acknowledged', (alert: unknown) => {
+    if (!isSosAlert(alert)) return
+    const localCode = normalizeLocalCode(useGridStore.getState().localCode)
+    if (alert.stationCode !== localCode) return
+    applyServerSosAlerts(localCode, [
+      ...useGridStore.getState().sosAlerts.filter((item) => item.id !== alert.id),
+      alert,
+    ])
+  })
 
   stationSocket.on(
     'station_records_global',
@@ -714,6 +985,8 @@ export const useGridStore = create<GridState>((set, get) => ({
   name: '',
   localCode: '',
   records: [],
+  sosAlerts: [],
+  activeAlertsCount: 0,
   isConnected: false,
   isConnecting: false,
   connectionError: null,
@@ -725,7 +998,7 @@ export const useGridStore = create<GridState>((set, get) => ({
     set((state) =>
       state.localCode === localCode
         ? { localCode }
-        : { localCode, records: [] }
+        : { localCode, records: [], sosAlerts: [], activeAlertsCount: 0 }
     )
   },
 
@@ -741,6 +1014,11 @@ export const useGridStore = create<GridState>((set, get) => ({
       if (get().localCode !== localCode) return
       const message = error instanceof Error ? error.message : 'Unknown storage error.'
       set({ connectionError: `Unable to load local station records: ${message}` })
+    })
+    void restoreSosAlerts(localCode).catch((error: unknown) => {
+      if (get().localCode !== localCode) return
+      const message = error instanceof Error ? error.message : 'Unknown storage error.'
+      set({ connectionError: `Unable to load local SOS alerts: ${message}` })
     })
     const socket = getStationSocket()
     if (socket.connected) {
@@ -772,10 +1050,86 @@ export const useGridStore = create<GridState>((set, get) => ({
     if (!isNumericLocalCode(localCode)) return () => undefined
 
     void syncStationRecords(localCode)
+    void syncSosCommands(localCode)
     const interval = setInterval(() => {
-      if (get().localCode === localCode) void syncStationRecords(localCode)
+      if (get().localCode === localCode) {
+        void syncStationRecords(localCode)
+        void syncSosCommands(localCode)
+      }
     }, 3000)
     return () => clearInterval(interval)
+  },
+
+  createSosAlert: (input) => {
+    const stationCode = normalizeLocalCode(get().localCode)
+    const linemanName = input.linemanName.trim()
+    const feederId = input.feederId.trim()
+    if (!isNumericLocalCode(stationCode) || !linemanName || !feederId) {
+      set({ connectionError: 'A valid station, lineman, and feeder are required for SOS.' })
+      return null
+    }
+    const createdAt = new Date().toISOString()
+    const alert: SOSAlert = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      stationCode,
+      linemanName,
+      ...(input.spotterName?.trim()
+        ? { spotterName: input.spotterName.trim() }
+        : {}),
+      feederId,
+      triggerType: input.triggerType,
+      ...(input.latitude === undefined ? {} : { latitude: input.latitude }),
+      ...(input.longitude === undefined ? {} : { longitude: input.longitude }),
+      createdAt,
+      status: 'ACTIVE',
+    }
+    const sosAlerts = sortSosAlerts([alert, ...get().sosAlerts])
+    set({
+      sosAlerts,
+      activeAlertsCount: sosAlerts.filter((item) => item.status === 'ACTIVE').length,
+      connectionError: null,
+    })
+    persistSosAlerts(stationCode, sosAlerts)
+    const command: PendingSosCommand = { action: 'trigger', stationCode, alert }
+    pendingSosCommands.push(command)
+    void postSosCommand(command).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Unknown network error.'
+      if (get().localCode === stationCode) {
+        set({ connectionError: `SOS saved locally; server sync pending: ${message}` })
+      }
+    })
+    return alert.id
+  },
+
+  acknowledgeSosAlert: (alertId) => {
+    const state = get()
+    const current = state.sosAlerts.find((alert) => alert.id === alertId)
+    if (!current || current.status === 'ACKNOWLEDGED') return
+    const alert: SOSAlert = {
+      ...current,
+      status: 'ACKNOWLEDGED',
+      acknowledgedAt: new Date().toISOString(),
+    }
+    const sosAlerts = state.sosAlerts.map((item) =>
+      item.id === alertId ? alert : item
+    )
+    set({
+      sosAlerts,
+      activeAlertsCount: sosAlerts.filter((item) => item.status === 'ACTIVE').length,
+    })
+    persistSosAlerts(state.localCode, sosAlerts)
+    const command: PendingSosCommand = {
+      action: 'acknowledge',
+      stationCode: state.localCode,
+      alert,
+    }
+    pendingSosCommands.push(command)
+    void postSosCommand(command).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : 'Unknown network error.'
+      if (get().localCode === state.localCode) {
+        set({ connectionError: `Acknowledgment saved locally; server sync pending: ${message}` })
+      }
+    })
   },
 
   createRequest: ({ linemanName, feederLine, issueMessage, feederId }) => {
@@ -1002,6 +1356,8 @@ export const useGridStore = create<GridState>((set, get) => ({
       name: '',
       localCode: '',
       records: [],
+      sosAlerts: [],
+      activeAlertsCount: 0,
       isConnected: false,
       isConnecting: false,
       connectionError: null,

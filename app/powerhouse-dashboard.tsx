@@ -10,6 +10,7 @@ import {
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import CameraTagSendCard from '../components/CameraTagSendCard'
+import PowerHouseAlerts from '../components/PowerHouseAlerts'
 import type { ConfirmationCardData } from '../components/CameraTagSendCard'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, raisedShadow } from '../components/SoftTheme'
@@ -102,13 +103,16 @@ export default function PowerHouseDashboard() {
             <Text style={styles.subheader}>Power House Holder - {name}</Text>
             <Text style={styles.code}>Local Code: {localCode}</Text>
           </View>
-          <AnimatedPressable
-            style={styles.recordsButton}
-            onPress={() => router.push('/records')}
-            hoverColor={colors.amber}
-          >
-            <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
-          </AnimatedPressable>
+          <View style={styles.headerActions}>
+            <PowerHouseAlerts />
+            <AnimatedPressable
+              style={styles.recordsButton}
+              onPress={() => router.push('/records')}
+              hoverColor={colors.amber}
+            >
+              <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
+            </AnimatedPressable>
+          </View>
         </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
           {isConnected
@@ -335,6 +339,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   headerIdentity: { flex: 1, flexShrink: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
   subheader: { fontSize: 16, color: colors.text, marginTop: 4 },
   code: { color: colors.muted, fontSize: 14, marginTop: 2 },

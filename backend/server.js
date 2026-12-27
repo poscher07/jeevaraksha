@@ -61,6 +61,12 @@ function sortRecords(records) {
   )
 }
 
+function sortSosAlerts(alerts) {
+  return [...alerts].sort(
+    (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt)
+  )
+}
+
 function createJeevaServer({
   recordsFilePath = process.env.JEEVARAKSHA_RECORDS_FILE ||
     path.join(__dirname, 'data', 'records.json'),
@@ -99,13 +105,21 @@ function createJeevaServer({
   }
 
   const stationRecords = new Map()
-  for (const [storedLocalCode, records] of Object.entries(savedRecords)) {
+  const stationSosAlerts = new Map()
+  for (const [storedLocalCode, stationData] of Object.entries(savedRecords)) {
+    if (storedLocalCode === 'sosAlerts') continue
     let localCode
     try {
       localCode = normalizeLocalCode(storedLocalCode)
     } catch {
       throw new Error(`Invalid persisted records for station ${storedLocalCode}.`)
     }
+    const records = Array.isArray(stationData) ? stationData : stationData?.records
+    const sosAlerts = Array.isArray(stationData?.sosAlerts)
+      ? stationData.sosAlerts
+      : Array.isArray(savedRecords.sosAlerts?.[storedLocalCode])
+        ? savedRecords.sosAlerts[storedLocalCode]
+        : []
     if (!Array.isArray(records)) {
       throw new Error(`Invalid persisted records for station ${storedLocalCode}.`)
     }
@@ -168,15 +182,30 @@ function createJeevaServer({
       localCode,
       [...(stationRecords.get(localCode) || []), ...normalizedRecords]
     )
+    let normalizedSosAlerts
+    try {
+      normalizedSosAlerts = sosAlerts.map((alert) =>
+        normalizeSosAlert(alert, localCode)
+      )
+    } catch {
+      throw new Error(`Invalid persisted SOS alerts for station ${storedLocalCode}.`)
+    }
+    stationSosAlerts.set(
+      localCode,
+      [...(stationSosAlerts.get(localCode) || []), ...normalizedSosAlerts]
+    )
   }
 
   const persistStationRecords = () => {
     const temporaryPath = `${recordsFilePath}.${process.pid}.tmp`
     const serialized = JSON.stringify(
       Object.fromEntries(
-        [...stationRecords.entries()].map(([localCode, records]) => [
+        [...new Set([...stationRecords.keys(), ...stationSosAlerts.keys()])].map((localCode) => [
           localCode,
-          sortRecords(records),
+          {
+            records: sortRecords(stationRecords.get(localCode) || []),
+            sosAlerts: sortSosAlerts(stationSosAlerts.get(localCode) || []),
+          },
         ])
       ),
       null,
@@ -205,6 +234,52 @@ function createJeevaServer({
 
   const getRecords = (localCode) =>
     sortRecords(stationRecords.get(normalizeLocalCode(localCode)) || [])
+
+  const getSosAlerts = (localCode) =>
+    sortSosAlerts(stationSosAlerts.get(normalizeLocalCode(localCode)) || [])
+
+  function normalizeSosAlert(payload, stationCode) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('SOS alert must be an object.')
+    }
+    const id = requireString(payload.id, 'id', 128)
+    if (!REQUEST_ID_PATTERN.test(id)) {
+      throw new Error('id contains unsupported characters.')
+    }
+    const triggerTypes = ['MANUAL_SOS', 'FALL_IMPACT', 'TIMER_OVERDUE']
+    if (!triggerTypes.includes(payload.triggerType)) {
+      throw new Error('triggerType is invalid.')
+    }
+    const latitude = payload.latitude
+    const longitude = payload.longitude
+    if (latitude !== undefined && (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
+      throw new Error('latitude must be between -90 and 90.')
+    }
+    if (longitude !== undefined && (typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
+      throw new Error('longitude must be between -180 and 180.')
+    }
+    if (payload.status !== undefined && !['ACTIVE', 'ACKNOWLEDGED'].includes(payload.status)) {
+      throw new Error('status is invalid.')
+    }
+    const normalized = {
+      id,
+      stationCode,
+      linemanName: requireString(payload.linemanName, 'linemanName', 120),
+      ...(payload.spotterName
+        ? { spotterName: requireString(payload.spotterName, 'spotterName', 120) }
+        : {}),
+      feederId: requireString(payload.feederId, 'feederId', 80),
+      triggerType: payload.triggerType,
+      ...(latitude === undefined ? {} : { latitude }),
+      ...(longitude === undefined ? {} : { longitude }),
+      createdAt: requireTimestamp(payload.createdAt, 'createdAt'),
+      status: payload.status || 'ACTIVE',
+      ...(payload.acknowledgedAt
+        ? { acknowledgedAt: requireTimestamp(payload.acknowledgedAt, 'acknowledgedAt') }
+        : {}),
+    }
+    return normalized
+  }
 
   const broadcastRecords = (localCode) => {
     localCode = normalizeLocalCode(localCode)
@@ -500,8 +575,103 @@ function createJeevaServer({
   }
 
   const sendStationRecords = (response, localCode) => {
-    response.json({ localCode, records: getRecords(localCode) })
+    response.json({
+      localCode,
+      records: getRecords(localCode),
+      sosAlerts: getSosAlerts(localCode),
+    })
   }
+
+  const sendStationState = (response, localCode) => {
+    response.json({
+      localCode,
+      records: getRecords(localCode),
+      sosAlerts: getSosAlerts(localCode),
+    })
+  }
+
+  app.get('/api/stations/:code', (request, response) => {
+    try {
+      sendStationState(response, normalizeLocalCode(request.params.code))
+    } catch (error) {
+      response.status(400).json({
+        message: error instanceof Error ? error.message : 'Invalid station code.',
+      })
+    }
+  })
+
+  app.post('/api/sos', (request, response) => {
+    try {
+      const payload = request.body || {}
+      const stationCode = normalizeLocalCode(payload.stationCode)
+      const alert = normalizeSosAlert(
+        { ...payload, status: 'ACTIVE', acknowledgedAt: undefined },
+        stationCode
+      )
+      const alerts = getSosAlerts(stationCode)
+      const existing = alerts.find((item) => item.id === alert.id)
+      if (existing) {
+        response.json({ ok: true, alert: existing, sosAlerts: alerts })
+        return
+      }
+      stationSosAlerts.set(stationCode, [alert, ...alerts])
+      try {
+        persistStationRecords()
+      } catch (error) {
+        stationSosAlerts.set(stationCode, alerts)
+        throw error
+      }
+      io.to(stationCode).emit('sos:triggered', alert)
+      io.to(stationCode).emit('sos:state', {
+        stationCode,
+        sosAlerts: getSosAlerts(stationCode),
+      })
+      response.json({ ok: true, alert, sosAlerts: getSosAlerts(stationCode) })
+    } catch (error) {
+      response.status(400).json({
+        message: error instanceof Error ? error.message : 'Invalid SOS alert.',
+      })
+    }
+  })
+
+  app.post('/api/sos/:id/acknowledge', (request, response) => {
+    try {
+      const stationCode = normalizeLocalCode(request.body?.stationCode)
+      const id = requireString(request.params.id, 'id', 128)
+      const alerts = getSosAlerts(stationCode)
+      const alert = alerts.find((item) => item.id === id)
+      if (!alert) throw new Error('SOS alert was not found for this station.')
+      if (alert.status === 'ACKNOWLEDGED') {
+        response.json({ ok: true, alert, sosAlerts: alerts })
+        return
+      }
+      const updated = {
+        ...alert,
+        status: 'ACKNOWLEDGED',
+        acknowledgedAt: new Date().toISOString(),
+      }
+      stationSosAlerts.set(
+        stationCode,
+        alerts.map((item) => (item.id === id ? updated : item))
+      )
+      try {
+        persistStationRecords()
+      } catch (error) {
+        stationSosAlerts.set(stationCode, alerts)
+        throw error
+      }
+      io.to(stationCode).emit('sos:acknowledged', updated)
+      io.to(stationCode).emit('sos:state', {
+        stationCode,
+        sosAlerts: getSosAlerts(stationCode),
+      })
+      response.json({ ok: true, alert: updated, sosAlerts: getSosAlerts(stationCode) })
+    } catch (error) {
+      response.status(400).json({
+        message: error instanceof Error ? error.message : 'Unable to acknowledge SOS.',
+      })
+    }
+  })
 
   app.get('/api/records/:localCode', (request, response) => {
     let localCode
@@ -570,7 +740,15 @@ function createJeevaServer({
       }
       socket.data.localCode = localCode
       socket.join(localCode)
-      socket.emit('station_records', { localCode, records: getRecords(localCode) })
+      socket.emit('station_records', {
+        localCode,
+        records: getRecords(localCode),
+        sosAlerts: getSosAlerts(localCode),
+      })
+      socket.emit('sos:state', {
+        stationCode: localCode,
+        sosAlerts: getSosAlerts(localCode),
+      })
     })
 
     socket.on('create_request', (payload) => {
@@ -626,7 +804,7 @@ function createJeevaServer({
     })
   })
 
-  return { app, httpServer, io, stationRecords }
+  return { app, httpServer, io, stationRecords, stationSosAlerts }
 }
 
 if (require.main === module) {

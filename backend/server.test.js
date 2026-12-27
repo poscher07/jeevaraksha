@@ -397,6 +397,82 @@ test('health endpoint responds with status ok', async (context) => {
   assert.deepEqual(await response.json(), { status: 'ok' })
 })
 
+test('SOS alerts persist per station and broadcast trigger and acknowledgment events', async (context) => {
+  const recordsFilePath = path.join(os.tmpdir(), `jeevaraksha-sos-${randomUUID()}.json`)
+  const service = createTestServer(context, recordsFilePath)
+  service.httpServer.listen(0, '127.0.0.1')
+  await once(service.httpServer, 'listening')
+  const address = service.httpServer.address()
+  const client = createClient(`http://127.0.0.1:${address.port}`, {
+    transports: ['websocket'],
+    reconnection: false,
+  })
+  context.after(async () => {
+    client.disconnect()
+    await new Promise((resolve) => service.io.close(resolve))
+  })
+  await new Promise((resolve, reject) => {
+    client.once('connect', resolve)
+    client.once('connect_error', reject)
+  })
+  const joined = nextEvent(client, 'station_records')
+  client.emit('join_station', { localCode: '577201' })
+  await joined
+
+  const triggered = nextEvent(client, 'sos:triggered')
+  const createdAt = new Date().toISOString()
+  const createResponse = await fetch(`http://127.0.0.1:${address.port}/api/sos`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      id: 'sos-alert-one',
+      stationCode: '577201',
+      linemanName: 'Ravi Kumar',
+      spotterName: 'Anita',
+      feederId: 'Feeder 2',
+      triggerType: 'FALL_IMPACT',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      createdAt,
+    }),
+  })
+  assert.equal(createResponse.status, 200)
+  const alert = (await createResponse.json()).alert
+  assert.equal(alert.status, 'ACTIVE')
+  assert.equal((await triggered).id, 'sos-alert-one')
+
+  const acknowledged = nextEvent(client, 'sos:acknowledged')
+  const acknowledgeResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/sos/sos-alert-one/acknowledge`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stationCode: '577201' }),
+    }
+  )
+  assert.equal(acknowledgeResponse.status, 200)
+  const acknowledgedAlert = (await acknowledgeResponse.json()).alert
+  assert.equal(acknowledgedAlert.status, 'ACKNOWLEDGED')
+  assert.ok(acknowledgedAlert.acknowledgedAt)
+  assert.equal((await acknowledged).status, 'ACKNOWLEDGED')
+
+  const stationResponse = await fetch(
+    `http://127.0.0.1:${address.port}/api/stations/577201`
+  )
+  const station = await stationResponse.json()
+  assert.equal(station.sosAlerts.length, 1)
+  assert.equal(station.sosAlerts[0].id, 'sos-alert-one')
+  assert.equal(station.records.length, 0)
+  const persisted = JSON.parse(fs.readFileSync(recordsFilePath, 'utf8'))
+  assert.equal(persisted['577201'].sosAlerts[0].status, 'ACKNOWLEDGED')
+  const restartedService = createJeevaServer({ recordsFilePath })
+  assert.equal(
+    restartedService.stationSosAlerts.get('577201')[0].status,
+    'ACKNOWLEDGED'
+  )
+  await new Promise((resolve) => restartedService.io.close(resolve))
+})
+
 test('unknown API routes return a JSON 404', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')

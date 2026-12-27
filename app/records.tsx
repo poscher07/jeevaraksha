@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import {
   Alert,
   Image,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +13,7 @@ import { AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, raisedShadow } from '../components/SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 import type { SafetyProof } from '../types/grid'
+import type { SOSAlert } from '../types/sos'
 import { generatePdfReport } from '../utils/generatePdfReport'
 
 function getRecordDateLabel(requestedAt: string, storedLabel: string) {
@@ -79,13 +81,13 @@ function ProofDetails({
 
 export default function RecordsScreen() {
   const router = useRouter()
-  const { records, localCode, name } = useGridStore()
+  const { records, localCode, name, sosAlerts } = useGridStore()
   const [exporting, setExporting] = useState(false)
 
   const handleExport = async () => {
     setExporting(true)
     try {
-      await generatePdfReport(records, localCode, name)
+      await generatePdfReport(records, localCode, name, sosAlerts)
     } catch (error) {
       Alert.alert(
         'Export failed',
@@ -107,6 +109,15 @@ export default function RecordsScreen() {
       </AnimatedPressable>
       <Text style={styles.title}>Safety Records</Text>
       <Text style={styles.subtitle}>Station local code: {localCode || 'Not set'}</Text>
+
+      <Text style={styles.sectionTitle}>Emergency SOS Alerts</Text>
+      {sosAlerts.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.body}>No emergency alerts have been recorded.</Text>
+        </View>
+      ) : (
+        sosAlerts.map((alert) => <SosRecordCard key={alert.id} alert={alert} />)
+      )}
 
       {records.length === 0 ? (
         <View style={styles.card}>
@@ -200,6 +211,53 @@ export default function RecordsScreen() {
   )
 }
 
+function SosRecordCard({ alert }: { alert: SOSAlert }) {
+  const reason =
+    alert.triggerType === 'FALL_IMPACT'
+      ? 'Fall Impact Detected'
+      : alert.triggerType === 'TIMER_OVERDUE'
+        ? 'Work Timer Overdue'
+        : 'Manual/Spotter SOS'
+  const openMap = () => {
+    if (alert.latitude === undefined || alert.longitude === undefined) return
+    Linking.openURL(
+      `https://maps.google.com/?q=${alert.latitude},${alert.longitude}`
+    ).catch((error: unknown) => {
+      Alert.alert(
+        'Map unavailable',
+        error instanceof Error ? error.message : 'Unable to open Google Maps.'
+      )
+    })
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.recordTitle}>SOS · {reason}</Text>
+      <Text style={styles.meta}>Lineman: {alert.linemanName}</Text>
+      <Text style={styles.meta}>Spotter: {alert.spotterName || 'Not provided'}</Text>
+      <Text style={styles.meta}>Feeder ID: {alert.feederId}</Text>
+      <Text style={styles.meta}>Status: {alert.status}</Text>
+      <Text style={styles.meta}>Triggered: {new Date(alert.createdAt).toLocaleString()}</Text>
+      {alert.acknowledgedAt && (
+        <Text style={styles.meta}>
+          Acknowledged: {new Date(alert.acknowledgedAt).toLocaleString()}
+        </Text>
+      )}
+      <Text style={styles.meta}>
+        GPS:{' '}
+        {alert.latitude !== undefined && alert.longitude !== undefined
+          ? `${alert.latitude.toFixed(6)}, ${alert.longitude.toFixed(6)}`
+          : 'Unavailable'}
+      </Text>
+      {alert.latitude !== undefined && alert.longitude !== undefined && (
+        <AnimatedPressable style={styles.mapButton} onPress={openMap}>
+          <Text style={styles.mapText}>Open in Google Maps</Text>
+        </AnimatedPressable>
+      )}
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surface },
   content: {
@@ -219,6 +277,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginTop: 12,
   },
+  sectionTitle: { color: colors.heading, fontSize: 20, fontWeight: '800', marginBottom: 10 },
   subtitle: { color: colors.text, fontSize: 14, marginTop: 6, marginBottom: 20 },
   card: {
     backgroundColor: colors.surface,
@@ -263,4 +322,6 @@ const styles = StyleSheet.create({
   },
   disabledButton: { opacity: 0.6 },
   exportText: { color: colors.heading, fontSize: 16, fontWeight: '600' },
+  mapButton: { backgroundColor: '#DBEAFE', padding: 12, borderRadius: 12, alignItems: 'center', marginTop: 12 },
+  mapText: { color: '#1D4ED8', fontWeight: '800' },
 })

@@ -21,6 +21,7 @@ type GuideId =
   | 'reviewProof'
   | 'completionProof'
   | 'virtualLoto'
+  | 'emergencySafety'
   | 'reports'
   | 'sync'
 
@@ -99,6 +100,7 @@ const guideOrder: readonly GuideId[] = [
   'reviewProof',
   'completionProof',
   'virtualLoto',
+  'emergencySafety',
   'reports',
   'sync',
 ]
@@ -379,6 +381,62 @@ const guides: Record<GuideId, Guide> = {
         'आपका breaker-OFF प्रमाण मंज़ूर होने पर वह अनुरोध feeder पर एक सक्रिय लॉक रखता है।',
         'उसी feeder पर काम करने वाले हर लाइनमैन को अपनी Work Done फोटो भेजनी होगी। हर फोटो केवल उसी लाइनमैन का लॉक हटाती है।',
         'feeder के सभी सक्रिय लॉक हटने के बाद ही Power House फिर से बिजली चालू कर सकता है।',
+      ],
+    },
+  },
+  emergencySafety: {
+    title: {
+      en: 'Lineman SOS and Power House emergency alerts',
+      kn: 'ಲೈನ್ ಮ್ಯಾನ್ SOS ಮತ್ತು ಪವರ್ ಹೌಸ್ ತುರ್ತು ಎಚ್ಚರಿಕೆಗಳು',
+      hi: 'लाइनमैन SOS और पावर हाउस आपातकालीन अलर्ट',
+    },
+    chip: {
+      en: 'SOS & emergency alerts',
+      kn: 'SOS ಮತ್ತು ತುರ್ತು ಎಚ್ಚರಿಕೆ',
+      hi: 'SOS और आपातकालीन अलर्ट',
+    },
+    keywords: [
+      'sos',
+      'emergency',
+      'emergency alert',
+      'safety timer',
+      'fall detector',
+      'spotter',
+      '108',
+      '112',
+      'ground helper',
+      'ತುರ್ತು',
+      'ಎಚ್ಚರಿಕೆ',
+      'ಸುರಕ್ಷತಾ ಟೈಮರ್',
+      'ಬೀಳುವಿಕೆ ಪತ್ತೆ',
+      'ಸ್ಪಾಟರ್',
+      'आपातकाल',
+      'अलर्ट',
+      'सुरक्षा टाइमर',
+      'गिरने का पता लगाना',
+      'स्पॉटर',
+    ],
+    steps: {
+      en: [
+        'On the Line Man dashboard, open SOS options with ⋮. Spot Holder / Ground Helper stays locked ON; add the spotter name if available. Enable the fall detector or choose a 30-minute safety timer.',
+        'Hold the red SOS button for 2 seconds to send an immediate SOS. A fall or expired timer starts a 5-minute alarm and a 1-minute safety countdown.',
+        'Tap STOP ALERT (I’M SAFE) within 1 minute to stop that escalation. Otherwise the SOS alert and available GPS are sent to the station.',
+        'After SOS escalation, use Call 108 or Call 112 if emergency help is needed. These open the phone dialer; confirm the call there.',
+        'On the Power House dashboard, tap Alert to view active and past alerts. Closing the pop-up does not acknowledge it; use Acknowledge Rescue to clear the active badge.',
+      ],
+      kn: [
+        'Line Man ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ⋮ ಮೂಲಕ SOS ಆಯ್ಕೆಗಳನ್ನು ತೆರೆಯಿರಿ. Spot Holder / Ground Helper ಯಾವಾಗಲೂ ON ಆಗಿರುತ್ತದೆ; ಸಾಧ್ಯವಾದರೆ ಸ್ಪಾಟರ್ ಹೆಸರನ್ನು ಸೇರಿಸಿ. Fall Detector ಸಕ್ರಿಯಗೊಳಿಸಿ ಅಥವಾ 30 ನಿಮಿಷದ ಸುರಕ್ಷತಾ ಟೈಮರ್ ಆಯ್ಕೆಮಾಡಿ.',
+        'ತಕ್ಷಣ SOS ಕಳುಹಿಸಲು ಕೆಂಪು SOS ಬಟನ್ ಅನ್ನು 2 ಸೆಕೆಂಡ್ ಹಿಡಿದುಕೊಳ್ಳಿ. ಬೀಳುವಿಕೆ ಅಥವಾ ಟೈಮರ್ ಮುಗಿದಾಗ 5 ನಿಮಿಷದ ಅಲಾರಂ ಮತ್ತು 1 ನಿಮಿಷದ ಸುರಕ್ಷತಾ ಕೌಂಟ್‌ಡೌನ್ ಆರಂಭವಾಗುತ್ತದೆ.',
+        'ಆ ಎಸ್ಕಲೇಶನ್ ನಿಲ್ಲಿಸಲು 1 ನಿಮಿಷದೊಳಗೆ STOP ALERT (I’M SAFE) ಒತ್ತಿ. ಇಲ್ಲದಿದ್ದರೆ SOS ಮತ್ತು ಲಭ್ಯವಿರುವ GPS ಸ್ಟೇಷನ್‌ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.',
+        'SOS ನಂತರ ತುರ್ತು ಸಹಾಯ ಬೇಕಿದ್ದರೆ Call 108 ಅಥವಾ Call 112 ಒತ್ತಿ. ಫೋನ್ ಡಯಲರ್ ತೆರೆಯುತ್ತದೆ; ಅಲ್ಲಿ ಕರೆ ದೃಢೀಕರಿಸಿ.',
+        'Power House ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನ Alert ನಲ್ಲಿ ಸಕ್ರಿಯ ಮತ್ತು ಹಿಂದಿನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ನೋಡಿ. ಪಾಪ್-ಅಪ್ ಮುಚ್ಚಿದರೂ ದೃಢೀಕರಣವಾಗುವುದಿಲ್ಲ; ಸಕ್ರಿಯ ಬ್ಯಾಡ್ಜ್ ತೆರವುಗೊಳಿಸಲು Acknowledge Rescue ಒತ್ತಿ.',
+      ],
+      hi: [
+        'Line Man डैशबोर्ड पर ⋮ से SOS विकल्प खोलें। Spot Holder / Ground Helper हमेशा लॉक ON रहता है; उपलब्ध हो तो स्पॉटर का नाम जोड़ें। Fall Detector चालू करें या 30 मिनट का सुरक्षा टाइमर चुनें।',
+        'तुरंत SOS भेजने के लिए लाल SOS बटन 2 सेकंड दबाए रखें। गिरने या टाइमर पूरा होने पर 5 मिनट का अलार्म और 1 मिनट की सुरक्षा उलटी गिनती शुरू होती है।',
+        'उस एस्केलेशन को रोकने के लिए 1 मिनट में STOP ALERT (I’M SAFE) दबाएँ। अन्यथा SOS और उपलब्ध GPS स्टेशन पर भेजे जाते हैं।',
+        'SOS के बाद आपातकालीन सहायता चाहिए तो Call 108 या Call 112 दबाएँ। फोन डायलर खुलेगा; वहाँ कॉल की पुष्टि करें।',
+        'Power House डैशबोर्ड में सक्रिय और पुराने अलर्ट देखने के लिए Alert दबाएँ। पॉप-अप बंद करने से पुष्टि नहीं होती; सक्रिय बैज हटाने के लिए Acknowledge Rescue दबाएँ।',
       ],
     },
   },
