@@ -294,7 +294,7 @@ export default function LinemanSOSCard({
   const handleSafe = () => {
     if (
       alertStartedRef.current === null ||
-      Date.now() - alertStartedRef.current >= CONFIRM_WINDOW_MS
+      Date.now() - alertStartedRef.current >= ALERT_WINDOW_MS
     ) return
     stopAlarm()
   }
@@ -492,13 +492,11 @@ export default function LinemanSOSCard({
               <Text style={styles.retryText}>Retry SOS</Text>
             </AnimatedPressable>
           )}
-          {!sosSent &&
-            alertTrigger !== 'MANUAL_SOS' &&
-            remainingSeconds > 0 && (
-              <AnimatedPressable style={styles.safeButton} onPress={handleSafe}>
-                <Text style={styles.safeText}>STOP ALERT (I&apos;m SAFE)</Text>
-              </AnimatedPressable>
-            )}
+          {alertStartedAt !== null && alertTrigger !== 'MANUAL_SOS' && (
+            <AnimatedPressable style={styles.safeButton} onPress={handleSafe}>
+              <Text style={styles.safeText}>STOP ALERT (I&apos;m SAFE)</Text>
+            </AnimatedPressable>
+          )}
         </View>
       </Modal>
     </>
