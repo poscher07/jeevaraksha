@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Image,
@@ -46,8 +46,19 @@ export default function LineManDashboard() {
   const [faultMessage, setFaultMessage] = useState('')
   const [cameraRequestId, setCameraRequestId] = useState<string | null>(null)
   const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null)
+  const [processingActionId, setProcessingActionId] = useState<string | null>(null)
+  const processingActionRef = useRef<string | null>(null)
+  const processingActionTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => startBackgroundSync(), [localCode, startBackgroundSync])
+  useEffect(
+    () => () => {
+      if (processingActionTimeout.current) {
+        clearTimeout(processingActionTimeout.current)
+      }
+    },
+    []
+  )
   useEffect(() => {
     void checkLocationPermissionOnce()
   }, [])
@@ -159,6 +170,32 @@ export default function LineManDashboard() {
     )
   }
 
+  const runRecordAction = (recordId: string, action: () => void) => {
+    if (processingActionRef.current) return
+    processingActionRef.current = recordId
+    setProcessingActionId(recordId)
+    try {
+      action()
+      processingActionTimeout.current = setTimeout(() => {
+        processingActionRef.current = null
+        processingActionTimeout.current = null
+        setProcessingActionId(null)
+      }, 400)
+    } catch (error) {
+      processingActionRef.current = null
+      console.error('Unable to update the station proof status:', error)
+      Alert.alert(
+        'Unable to update proof',
+        error instanceof Error ? error.message : 'Please try again.'
+      )
+      setProcessingActionId(null)
+    } finally {
+      if (!processingActionTimeout.current) {
+        processingActionRef.current = null
+      }
+    }
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
     <ScrollView contentContainerStyle={styles.content}>
@@ -170,13 +207,19 @@ export default function LineManDashboard() {
             <Text style={styles.subheader}>Lineman - {linemanName || 'Line Man'}</Text>
             <Text style={styles.code}>Local Code: {localCode}</Text>
           </View>
-          <AnimatedPressable
-            style={styles.recordsButton}
-            onPress={() => router.push('/records')}
-            hoverColor={colors.amber}
-          >
-            <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
-          </AnimatedPressable>
+          <View style={styles.headerActions}>
+            <LinemanSOSCard
+              linemanName={linemanName}
+              feederId={feederId || 'Feeder 1'}
+            />
+            <AnimatedPressable
+              style={styles.recordsButton}
+              onPress={() => router.push('/records')}
+              hoverColor={colors.amber}
+            >
+              <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
+            </AnimatedPressable>
+          </View>
         </View>
         <Text style={[styles.connection, isConnected ? styles.online : styles.offline]}>
           {isConnected
@@ -187,13 +230,6 @@ export default function LineManDashboard() {
         </Text>
         {!!connectionError && <Text style={styles.connectionError}>{connectionError}</Text>}
       </View>
-      </AnimatedEntrance>
-
-      <AnimatedEntrance delay={40}>
-        <LinemanSOSCard
-          linemanName={linemanName}
-          feederId={feederId || 'Feeder 1'}
-        />
       </AnimatedEntrance>
 
       <AnimatedEntrance delay={80}>
@@ -350,17 +386,31 @@ export default function LineManDashboard() {
                   {record.status === 'DISCONNECTED_PENDING_APPROVAL' && (
                     <View style={styles.approvalGate}>
                       <AnimatedPressable
-                        style={styles.approveButton}
+                        disabled={processingActionId === record.id}
+                        style={[
+                          styles.approveButton,
+                          processingActionId === record.id && styles.disabledButton,
+                        ]}
                         hoverColor={colors.emerald}
                         onPress={() => {
-                          approveDisconnect(record.id)
-                          setRejectingRequestId(null)
+                          runRecordAction(record.id, () => {
+                            approveDisconnect(record.id)
+                            setRejectingRequestId(null)
+                          })
                         }}
                       >
-                        <Text style={styles.gateButtonText}>✅ APPROVE PHOTO</Text>
+                        <Text style={styles.gateButtonText}>
+                          {processingActionId === record.id
+                            ? 'Saving...'
+                            : '✅ APPROVE PHOTO'}
+                        </Text>
                       </AnimatedPressable>
                       <AnimatedPressable
-                        style={styles.rejectButton}
+                        disabled={processingActionId === record.id}
+                        style={[
+                          styles.rejectButton,
+                          processingActionId === record.id && styles.disabledButton,
+                        ]}
                         hoverColor={colors.crimson}
                         onPress={() =>
                           setRejectingRequestId(
@@ -373,27 +423,33 @@ export default function LineManDashboard() {
                       {rejectingRequestId === record.id && (
                         <View style={styles.rejectionReasons}>
                           <AnimatedPressable
+                            disabled={processingActionId === record.id}
                             style={styles.reasonButton}
                             hoverColor={colors.crimson}
-                            onPress={() => {
-                              rejectDisconnect(record.id, 'Wrong line disconnected')
-                              setRejectingRequestId(null)
-                            }}
+                            onPress={() =>
+                              runRecordAction(record.id, () => {
+                                rejectDisconnect(record.id, 'Wrong line disconnected')
+                                setRejectingRequestId(null)
+                              })
+                            }
                           >
                             <Text style={styles.reasonButtonText}>
                               Wrong line disconnected
                             </Text>
                           </AnimatedPressable>
                           <AnimatedPressable
+                            disabled={processingActionId === record.id}
                             style={styles.reasonButton}
                             hoverColor={colors.crimson}
-                            onPress={() => {
-                              rejectDisconnect(
-                                record.id,
-                                'Image quality not satisfied'
-                              )
-                              setRejectingRequestId(null)
-                            }}
+                            onPress={() =>
+                              runRecordAction(record.id, () => {
+                                rejectDisconnect(
+                                  record.id,
+                                  'Image quality not satisfied'
+                                )
+                                setRejectingRequestId(null)
+                              })
+                            }
                           >
                             <Text style={styles.reasonButtonText}>
                               Image quality not satisfied
@@ -471,6 +527,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerIdentity: { flex: 1, flexShrink: 1 },
   title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
   subheader: { fontSize: 16, color: colors.text, marginTop: 4 },
@@ -591,6 +648,7 @@ const styles = StyleSheet.create({
     borderColor: '#EF4444',
   },
   reasonButtonText: { color: '#B91C1C', fontSize: 14, fontWeight: '600' },
+  disabledButton: { opacity: 0.5 },
   waitingCard: {
     marginTop: 12,
     padding: 12,

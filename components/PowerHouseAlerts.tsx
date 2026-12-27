@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Linking,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,9 +10,10 @@ import {
 } from 'react-native'
 import { setAudioModeAsync, useAudioPlaylist } from 'expo-audio'
 import { AnimatedPressable } from './AnimatedFeedback'
-import { colors, raisedShadow } from './SoftTheme'
+import { colors, headerActionSurface, raisedShadow } from './SoftTheme'
 import { useGridStore } from '../store/useGridStore'
 import type { SOSAlert } from '../types/sos'
+import { startBrowserAlarmTone } from '../utils/browserAlarm'
 
 const alarmTone = require('../assets/sos-tone.wav')
 const ALARM_DURATION_MS = 5 * 60 * 1000
@@ -31,6 +33,7 @@ export default function PowerHouseAlerts() {
   const [soundingAlertId, setSoundingAlertId] = useState<string | null>(null)
   const knownIds = useRef(new Set<string>())
   const player = useAudioPlaylist({ sources: [alarmTone], loop: 'all' })
+  const browserToneStop = useRef<(() => void) | null>(null)
   const soundingAlertIsActive = alerts.some(
     (alert) => alert.id === soundingAlertId && alert.status === 'ACTIVE'
   )
@@ -47,16 +50,30 @@ export default function PowerHouseAlerts() {
 
   useEffect(() => {
     if (!soundingAlertId) return
+    browserToneStop.current?.()
+    browserToneStop.current = null
     if (!soundingAlertIsActive) {
       player.pause()
       player.seekTo(0)
       return
     }
-    setAudioModeAsync({ playsInSilentMode: true }).catch((error: unknown) => {
-      console.error('Unable to configure the emergency alert audio:', error)
-    })
-    player.play()
+    if (Platform.OS === 'web') {
+      try {
+        browserToneStop.current = startBrowserAlarmTone()
+        if (!browserToneStop.current) player.play()
+      } catch (error) {
+        console.error('Unable to start the browser emergency alert audio:', error)
+        player.play()
+      }
+    } else {
+      setAudioModeAsync({ playsInSilentMode: true }).catch((error: unknown) => {
+        console.error('Unable to configure the emergency alert audio:', error)
+      })
+      player.play()
+    }
     const timeout = setTimeout(() => {
+      browserToneStop.current?.()
+      browserToneStop.current = null
       player.pause()
       player.seekTo(0)
       setSoundingAlertId(null)
@@ -66,6 +83,7 @@ export default function PowerHouseAlerts() {
 
   useEffect(
     () => () => {
+      browserToneStop.current?.()
       player.pause()
     },
     [player]
@@ -75,6 +93,8 @@ export default function PowerHouseAlerts() {
     acknowledgeSosAlert(alertId)
     setPopupAlert((current) => (current?.id === alertId ? null : current))
     if (soundingAlertId === alertId) {
+      browserToneStop.current?.()
+      browserToneStop.current = null
       player.pause()
       player.seekTo(0)
       setSoundingAlertId(null)
@@ -213,18 +233,7 @@ export default function PowerHouseAlerts() {
 }
 
 const styles = StyleSheet.create({
-  tabButton: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    backgroundColor: '#E6EBF1',
-    borderWidth: 1,
-    borderColor: '#EF4444',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...raisedShadow,
-  },
+  tabButton: headerActionSurface,
   tabText: { color: '#B91C1C', fontSize: 14, fontWeight: '900' },
   badge: {
     minWidth: 20,

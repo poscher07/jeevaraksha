@@ -38,6 +38,19 @@ export const raisedShadow: RaisedShadowStyle =
         elevation: 4,
       }
 
+export const headerActionSurface: ViewStyle = {
+  minHeight: 44,
+  paddingHorizontal: 12,
+  borderRadius: 14,
+  backgroundColor: colors.surface,
+  borderWidth: 1,
+  borderColor: colors.crimson,
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  ...raisedShadow,
+}
+
 export const pressedSurface: ViewStyle =
   Platform.OS === 'web'
     ? {

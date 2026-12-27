@@ -526,7 +526,7 @@ test('migrates legacy verified disconnects to the approved state', (context) => 
   assert.equal(migratedRecord.disconnectProof.status, 'DISCONNECTED_APPROVED')
 })
 
-test('configures mobile-friendly Socket.IO and accepts larger JSON requests', async (context) => {
+test('configures Socket.IO and enforces the 15 MB JSON request limit', async (context) => {
   const service = createTestServer(context)
   service.httpServer.listen(0, '127.0.0.1')
   await once(service.httpServer, 'listening')
@@ -548,6 +548,16 @@ test('configures mobile-friendly Socket.IO and accepts larger JSON requests', as
     body: JSON.stringify({ payload: 'x'.repeat(1_100_000) }),
   })
   assert.equal(response.status, 404)
+
+  const oversizedResponse = await fetch(`http://127.0.0.1:${address.port}/health`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ payload: 'x'.repeat(16 * 1024 * 1024) }),
+  })
+  assert.equal(oversizedResponse.status, 413)
+  assert.deepEqual(await oversizedResponse.json(), {
+    error: 'Request body exceeds the 15 MB limit.',
+  })
 })
 
 test('REST station routes sync records and accept photos larger than 8 MB', async (context) => {

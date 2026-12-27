@@ -1,17 +1,20 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   View,
   Text,
   TextInput,
   Image,
   StyleSheet,
-  Alert,
+  Platform,
 } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
-import * as FileSystem from 'expo-file-system/legacy'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { useGridStore } from '../store/useGridStore'
 import { AnimatedPressable } from './AnimatedFeedback'
 import { colors, insetSurface, raisedShadow } from './SoftTheme'
+
+const MAX_BASE64_CHARACTERS = 10 * 1024 * 1024
 
 export interface ConfirmationCardData {
   photoUri: string
@@ -26,7 +29,7 @@ export default function CameraTagSendCard({
   onSend,
   sendLabel,
 }: {
-  onSend: (data: ConfirmationCardData) => void
+  onSend: (data: ConfirmationCardData) => void | Promise<void>
   sendLabel?: string
 }) {
   const { name, role } = useGridStore()
@@ -35,6 +38,11 @@ export default function CameraTagSendCard({
   const [photoBase64, setPhotoBase64] = useState<string | null>(null)
   const [message, setMessage] = useState<string>('')
   const [quickTags, setQuickTags] = useState<string[]>([])
+  const [isPicking, setIsPicking] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+  const pickingRef = useRef(false)
+  const submittingRef = useRef(false)
   const quickTagOptions = [
     'Line cleared',
     'Repair complete',
@@ -42,57 +50,85 @@ export default function CameraTagSendCard({
     'Fault resolved',
   ]
 
-  const pickImage = async () => {
+  const processAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+    const manipulated = await ImageManipulator.manipulate(asset.uri, {
+      maxWidth: 1024,
+      maxHeight: 1024,
+    }).renderAsync()
+    const result = await manipulated.saveAsync({
+      compress: 0.55,
+      format: SaveFormat.JPEG,
+      base64: true,
+    })
+    const imageBytes = result.base64
+      ?.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')
+      .replace(/\s/g, '')
+    if (!imageBytes) {
+      throw new Error('The optimized photo contained no image data.')
+    }
+    if (imageBytes.length > MAX_BASE64_CHARACTERS) {
+      throw new Error('The optimized photo is too large. Please choose another image.')
+    }
+
+    const photoDataUri = `data:image/jpeg;base64,${imageBytes}`
+    setImage(photoDataUri)
+    setPhotoUri(result.uri)
+    setPhotoBase64(photoDataUri)
+    setPhotoError(null)
+  }
+
+  const runImagePicker = async (
+    picker: () => Promise<ImagePicker.ImagePickerResult>
+  ) => {
+    if (pickingRef.current || submittingRef.current) return
+    pickingRef.current = true
+    setIsPicking(true)
+    setPhotoError(null)
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync()
-      if (!permission.granted) {
-        Alert.alert('Camera permission required', 'Allow camera access to capture a confirmation photo.')
-        return
-      }
-
-      setImage(null)
-      setPhotoUri(null)
-      setPhotoBase64(null)
-      const result = await ImagePicker.launchCameraAsync({
-        quality: 0.85,
-        base64: true,
-      })
+      const result = await picker()
       const asset = result.canceled ? undefined : result.assets?.[0]
-      if (asset) {
-        const base64 =
-          asset.base64?.trim() ||
-          (
-            await FileSystem.readAsStringAsync(asset.uri, {
-              encoding: FileSystem.EncodingType.Base64,
-            })
-          ).trim()
-        const imageBytes = base64
-          .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')
-          .replace(/\s/g, '')
-        if (!imageBytes) {
-          throw new Error('The captured photo contained no image data.')
-        }
-
-        const photoDataUri = `data:image/jpeg;base64,${imageBytes}`
-        setImage(photoDataUri)
-        setPhotoUri(asset.uri)
-        setPhotoBase64(photoDataUri)
-      }
+      if (asset) await processAsset(asset)
     } catch (error) {
-      Alert.alert(
-        'Unable to read photo',
-        error instanceof Error ? error.message : 'Please try again.'
-      )
+      const message =
+        error instanceof Error ? error.message : 'Unable to prepare the photo.'
+      console.error('Unable to prepare the confirmation photo:', error)
+      setPhotoError(message)
+    } finally {
+      pickingRef.current = false
+      setIsPicking(false)
     }
   }
 
-  const handleSend = () => {
+  const pickFromLibrary = () =>
+    runImagePicker(() =>
+      ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] })
+    )
+
+  const pickFromCamera = () =>
+    runImagePicker(async () => {
+      const existing = await ImagePicker.getCameraPermissionsAsync()
+      const permission = existing.granted
+        ? existing
+        : await ImagePicker.requestCameraPermissionsAsync()
+      if (!permission.granted) {
+        throw new Error('Camera access is not available. Choose an existing photo instead.')
+      }
+      return ImagePicker.launchCameraAsync({ mediaTypes: ['images'] })
+    })
+
+  const handleSend = async () => {
+    if (
+      submittingRef.current ||
+      pickingRef.current ||
+      isPicking ||
+      isSubmitting
+    ) return
     if (!message.trim()) {
-      Alert.alert('Message required', 'Please enter a tagged message')
+      setPhotoError('Please enter a tagged message.')
       return
     }
     if (!image || !photoUri || !photoBase64) {
-      Alert.alert('Image required', 'Please capture a photo before sending.')
+      setPhotoError('Please capture or choose a photo before sending.')
       return
     }
     const data: ConfirmationCardData = {
@@ -103,26 +139,61 @@ export default function CameraTagSendCard({
       role: role,
       name: name,
     }
-    onSend(data)
+    submittingRef.current = true
+    setIsSubmitting(true)
+    setPhotoError(null)
+    try {
+      await onSend(data)
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unable to save the photo.'
+      console.error('Unable to submit the confirmation photo:', error)
+      setPhotoError(errorMessage)
+    } finally {
+      submittingRef.current = false
+      setIsSubmitting(false)
+    }
   }
 
   return (
     <View style={styles.container}>
+      {Platform.OS !== 'web' && (
+        <AnimatedPressable
+          disabled={isPicking || isSubmitting}
+          style={[styles.cameraButton, (isPicking || isSubmitting) && styles.disabledButton]}
+          onPress={() => void pickFromCamera()}
+          hoverColor={colors.emerald}
+        >
+          <Text style={styles.cameraButtonText}>
+            {image ? 'Retake photo' : 'Open Camera'}
+          </Text>
+        </AnimatedPressable>
+      )}
       <AnimatedPressable
-        style={styles.cameraButton}
-        onPress={pickImage}
+        disabled={isPicking || isSubmitting}
+        style={[styles.libraryButton, (isPicking || isSubmitting) && styles.disabledButton]}
+        onPress={() => void pickFromLibrary()}
         hoverColor={colors.emerald}
       >
         <Text style={styles.cameraButtonText}>
-          {image ? 'Retake photo' : 'Open Camera'}
+          {Platform.OS === 'web' ? 'Choose photo' : 'Choose existing photo'}
         </Text>
       </AnimatedPressable>
 
+      {isPicking && (
+        <View style={styles.processingRow}>
+          <ActivityIndicator color={colors.emerald} />
+          <Text style={styles.processingText}>Preparing photo...</Text>
+        </View>
+      )}
+
       {image && <Image source={{ uri: image }} style={styles.preview} />}
+      {!!photoError && <Text style={styles.errorText}>{photoError}</Text>}
 
       <View style={styles.chipsContainer}>
         {quickTagOptions.map((tag) => (
           <AnimatedPressable
+            disabled={isPicking || isSubmitting}
             key={tag}
             style={[
               styles.chip,
@@ -130,6 +201,7 @@ export default function CameraTagSendCard({
             ]}
             hoverColor={colors.amber}
             onPress={() => {
+                if (isPicking || isSubmitting) return
               if (quickTags.includes(tag)) {
                 setQuickTags(quickTags.filter((t) => t !== tag))
               } else {
@@ -143,6 +215,7 @@ export default function CameraTagSendCard({
       </View>
 
       <TextInput
+        editable={!isPicking && !isSubmitting}
         placeholder="Add a confirmation message..."
         value={message}
         onChangeText={setMessage}
@@ -156,12 +229,16 @@ export default function CameraTagSendCard({
       )}
 
       <AnimatedPressable
-        style={styles.sendButton}
-        onPress={handleSend}
+        disabled={isPicking || isSubmitting}
+        style={[
+          styles.sendButton,
+          (isPicking || isSubmitting) && styles.disabledButton,
+        ]}
+        onPress={() => void handleSend()}
         hoverColor={colors.amber}
       >
         <Text style={styles.sendButtonText}>
-          {sendLabel || '✅ CONFIRM & SEND'}
+          {isSubmitting ? 'Saving...' : sendLabel || '✅ CONFIRM & SEND'}
         </Text>
       </AnimatedPressable>
     </View>
@@ -189,6 +266,25 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 5,
   },
+  libraryButton: {
+    backgroundColor: '#10B981',
+    padding: 12,
+    borderRadius: 16,
+    alignItems: 'center',
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+  },
+  disabledButton: { opacity: 0.5 },
+  processingRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  processingText: { color: colors.text, fontWeight: '700' },
+  errorText: { color: '#B91C1C', fontSize: 13, marginBottom: 10 },
   cameraButtonText: {
     color: '#FFFFFF',
     fontSize: 16,
