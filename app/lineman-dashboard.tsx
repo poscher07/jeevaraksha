@@ -40,6 +40,7 @@ export default function LineManDashboard() {
     rejectDisconnect,
     confirmCompletion,
     startBackgroundSync,
+    logout,
   } = useGridStore()
   const [linemanName, setLinemanName] = useState(name)
   const [loadedNamePreferenceFor, setLoadedNamePreferenceFor] = useState('')
@@ -173,6 +174,18 @@ export default function LineManDashboard() {
     )
   }
 
+  const handleLogout = async () => {
+    try {
+      await logout()
+      router.replace('/')
+    } catch (error) {
+      Alert.alert(
+        'Unable to log out',
+        error instanceof Error ? error.message : 'The saved session could not be cleared.'
+      )
+    }
+  }
+
   const runRecordAction = (recordId: string, action: () => void) => {
     if (processingActionRef.current) return
     processingActionRef.current = recordId
@@ -231,6 +244,13 @@ export default function LineManDashboard() {
               hoverColor={colors.amber}
             >
               <Text style={styles.recordsButtonText}>📋 RECORDS</Text>
+            </AnimatedPressable>
+            <AnimatedPressable
+              style={styles.logoutButton}
+              onPress={() => void handleLogout()}
+              hoverColor={colors.crimson}
+            >
+              <Text style={styles.logoutButtonText}>Logout</Text>
             </AnimatedPressable>
           </View>
         </View>
@@ -697,4 +717,15 @@ const styles = StyleSheet.create({
     elevation: 7,
   },
   recordsButtonText: { color: colors.amber, fontSize: 13, fontWeight: '700' },
+  logoutButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.crimson,
+    ...raisedShadow,
+  },
+  logoutButtonText: { color: colors.crimson, fontSize: 13, fontWeight: '700' },
 })

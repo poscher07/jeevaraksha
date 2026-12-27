@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { Platform } from 'react-native'
 import { create } from 'zustand'
 import { io, type Socket } from 'socket.io-client'
 import { BACKEND_URL } from '../utils/config'
@@ -66,6 +67,12 @@ interface PendingCommand {
   payload: Record<string, string>
 }
 
+interface LastLoginSession {
+  stationCode: string
+  role: 'line-man' | 'power-house'
+  operatorName: string
+}
+
 interface GridState {
   role: 'line-man' | 'power-house' | null
   name: string
@@ -79,6 +86,9 @@ interface GridState {
   setRole: (role: 'line-man' | 'power-house') => void
   setName: (name: string) => void
   setLocalCode: (code: string) => void
+  persistLoginSession: () => Promise<void>
+  restoreLastSession: () => Promise<LastLoginSession | null>
+  logout: () => Promise<void>
   joinStation: () => boolean
   reconnectStation: () => void
   startBackgroundSync: () => () => void
@@ -112,6 +122,60 @@ const normalizeLocalCode = (value: unknown) => String(value ?? '').trim()
 const getRecordCacheKey = (localCode: string) =>
   `@jeevaraksha_records_${localCode}`
 const getSosCacheKey = (localCode: string) => `@jeevaraksha_sos_${localCode}`
+const LAST_LOGIN_SESSION_KEY = '@jeevaraksha_last_login_session'
+
+const isLastLoginSession = (value: unknown): value is LastLoginSession =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'stationCode' in value &&
+  typeof value.stationCode === 'string' &&
+  /^\d+$/.test(value.stationCode.trim()) &&
+  'role' in value &&
+  (value.role === 'line-man' || value.role === 'power-house') &&
+  'operatorName' in value &&
+  typeof value.operatorName === 'string' &&
+  value.operatorName.trim().length > 0
+
+const readSavedLoginSession = async () => {
+  const serialized =
+    Platform.OS === 'web'
+      ? window.localStorage.getItem(LAST_LOGIN_SESSION_KEY)
+      : await AsyncStorage.getItem(LAST_LOGIN_SESSION_KEY)
+  if (serialized === null) return null
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(serialized)
+  } catch (error) {
+    console.error('Unable to parse the saved login session:', error)
+    return null
+  }
+
+  if (!isLastLoginSession(parsed)) return null
+  return {
+    stationCode: parsed.stationCode.trim(),
+    role: parsed.role,
+    operatorName: parsed.operatorName.trim(),
+  }
+}
+
+const writeSavedLoginSession = async (session: LastLoginSession) => {
+  const serialized = JSON.stringify(session)
+  if (Platform.OS === 'web') {
+    window.localStorage.setItem(LAST_LOGIN_SESSION_KEY, serialized)
+    return
+  }
+  await AsyncStorage.setItem(LAST_LOGIN_SESSION_KEY, serialized)
+}
+
+const removeSavedLoginSession = async () => {
+  if (Platform.OS === 'web') {
+    window.localStorage.removeItem(LAST_LOGIN_SESSION_KEY)
+    return
+  }
+  await AsyncStorage.removeItem(LAST_LOGIN_SESSION_KEY)
+}
 
 const sortSosAlerts = (alerts: SOSAlert[]) =>
   [...alerts].sort(
@@ -1097,6 +1161,53 @@ export const useGridStore = create<GridState>((set, get) => ({
         ? { localCode }
         : { localCode, records: [], sosAlerts: [], activeAlertsCount: 0 }
     )
+  },
+
+  persistLoginSession: async () => {
+    const { localCode, role, name } = get()
+    const session = {
+      stationCode: normalizeLocalCode(localCode),
+      role,
+      operatorName: name.trim(),
+    }
+    if (!isLastLoginSession(session)) {
+      throw new Error('A valid station, role, and operator name are required.')
+    }
+    await writeSavedLoginSession(session)
+  },
+
+  restoreLastSession: async () => {
+    const session = await readSavedLoginSession()
+    if (!session) return null
+    set({
+      role: session.role,
+      name: session.operatorName,
+      localCode: session.stationCode,
+      connectionError: null,
+    })
+    if (!get().joinStation()) {
+      await removeSavedLoginSession()
+      set({ role: null, name: '', localCode: '' })
+      return null
+    }
+    return session
+  },
+
+  logout: async () => {
+    await removeSavedLoginSession()
+    if (stationSocket) {
+      stationSocket.removeAllListeners()
+      stationSocket.disconnect()
+      stationSocket = null
+    }
+    set({
+      role: null,
+      name: '',
+      localCode: '',
+      isConnected: false,
+      isConnecting: false,
+      connectionError: null,
+    })
   },
 
   joinStation: () => {

@@ -22,6 +22,7 @@ export default function RoleSelectScreen() {
     setName: storeSetName,
     setRole,
     joinStation,
+    persistLoginSession,
     clearActiveSession,
     validateLocalCode,
   } = useGridStore()
@@ -46,7 +47,7 @@ export default function RoleSelectScreen() {
   const canContinue =
     !!selectedRole && !!name.trim() && validateLocalCode(localCode)
 
-  const handleLoginPress = () => {
+  const handleLoginPress = async () => {
     if (!name.trim()) {
       Alert.alert('Name required', 'Please enter your name.')
       return
@@ -61,6 +62,17 @@ export default function RoleSelectScreen() {
     }
     if (!joinStation()) {
       Alert.alert('Unable to join station', 'Check the local code and try again.')
+      return
+    }
+    try {
+      await persistLoginSession()
+    } catch (error) {
+      Alert.alert(
+        'Login session not saved',
+        error instanceof Error
+          ? error.message
+          : 'Unable to save this login on the device.'
+      )
       return
     }
 

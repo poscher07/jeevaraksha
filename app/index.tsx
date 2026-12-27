@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import {
+  ActivityIndicator,
   Dimensions,
   Image,
   StyleSheet,
@@ -9,14 +10,50 @@ import {
 import { useRouter } from 'expo-router'
 import { AnimatedEntrance, AnimatedPressable } from '../components/AnimatedFeedback'
 import { colors, raisedShadow } from '../components/SoftTheme'
+import { useGridStore } from '../store/useGridStore'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
 export default function WelcomeScreen() {
   const router = useRouter()
+  const restoreLastSession = useGridStore((state) => state.restoreLastSession)
+  const [sessionChecked, setSessionChecked] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void restoreLastSession()
+      .then((session) => {
+        if (cancelled) return
+        if (session) {
+          router.replace(
+            session.role === 'line-man'
+              ? '/lineman-dashboard'
+              : '/powerhouse-dashboard'
+          )
+          return
+        }
+        setSessionChecked(true)
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to restore the saved login session:', error)
+        if (!cancelled) setSessionChecked(true)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [restoreLastSession, router])
 
   const handleLoginPress = () => {
     router.push('/role-select')
+  }
+
+  if (!sessionChecked) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={colors.amber} />
+      </View>
+    )
   }
 
   return (
@@ -42,6 +79,12 @@ export default function WelcomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+  },
   overlay: {
     flex: 1,
     justifyContent: 'center',

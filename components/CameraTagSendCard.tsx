@@ -99,19 +99,19 @@ export default function CameraTagSendCard({
     }
   }
 
-  const pickFromLibrary = () =>
-    runImagePicker(() =>
-      ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] })
-    )
-
   const pickFromCamera = () =>
     runImagePicker(async () => {
+      if (Platform.OS === 'web') {
+        return ImagePicker.launchCameraAsync({ mediaTypes: ['images'] })
+      }
       const existing = await ImagePicker.getCameraPermissionsAsync()
       const permission = existing.granted
         ? existing
         : await ImagePicker.requestCameraPermissionsAsync()
       if (!permission.granted) {
-        throw new Error('Camera access is not available. Choose an existing photo instead.')
+        throw new Error(
+          'Camera access is unavailable. Enable camera permission in Settings and try again.'
+        )
       }
       return ImagePicker.launchCameraAsync({ mediaTypes: ['images'] })
     })
@@ -128,7 +128,7 @@ export default function CameraTagSendCard({
       return
     }
     if (!image || !photoUri || !photoBase64) {
-      setPhotoError('Please capture or choose a photo before sending.')
+      setPhotoError('Please capture a live photo before sending.')
       return
     }
     const data: ConfirmationCardData = {
@@ -157,26 +157,14 @@ export default function CameraTagSendCard({
 
   return (
     <View style={styles.container}>
-      {Platform.OS !== 'web' && (
-        <AnimatedPressable
-          disabled={isPicking || isSubmitting}
-          style={[styles.cameraButton, (isPicking || isSubmitting) && styles.disabledButton]}
-          onPress={() => void pickFromCamera()}
-          hoverColor={colors.emerald}
-        >
-          <Text style={styles.cameraButtonText}>
-            {image ? 'Retake photo' : 'Open Camera'}
-          </Text>
-        </AnimatedPressable>
-      )}
       <AnimatedPressable
         disabled={isPicking || isSubmitting}
-        style={[styles.libraryButton, (isPicking || isSubmitting) && styles.disabledButton]}
-        onPress={() => void pickFromLibrary()}
+        style={[styles.cameraButton, (isPicking || isSubmitting) && styles.disabledButton]}
+        onPress={() => void pickFromCamera()}
         hoverColor={colors.emerald}
       >
         <Text style={styles.cameraButtonText}>
-          {Platform.OS === 'web' ? 'Choose photo' : 'Choose existing photo'}
+          {image ? 'Retake live photo' : 'Capture live photo'}
         </Text>
       </AnimatedPressable>
 
@@ -265,15 +253,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 10,
     elevation: 5,
-  },
-  libraryButton: {
-    backgroundColor: '#10B981',
-    padding: 12,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#6EE7B7',
   },
   disabledButton: { opacity: 0.5 },
   processingRow: {
