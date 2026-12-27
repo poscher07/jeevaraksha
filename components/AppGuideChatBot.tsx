@@ -653,7 +653,6 @@ export default function AppGuideChatBot() {
         <AnimatedPressable
           accessibilityRole="button"
           accessibilityLabel="Ask Xyraa"
-          containerStyle={styles.triggerPosition}
           style={styles.trigger}
           onPress={() => setVisible(true)}
           hoverColor={colors.amber}
@@ -840,14 +839,13 @@ export default function AppGuideChatBot() {
 
 const styles = StyleSheet.create({
   floatingLayer: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: 1000,
-    elevation: 20,
-    overflow: 'visible',
+    minHeight: 72,
+    flexShrink: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
   },
   trigger: {
     minHeight: 48,
@@ -859,11 +857,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gold,
     ...raisedShadow,
     shadowColor: colors.amber,
-  },
-  triggerPosition: {
-    position: 'absolute',
-    right: 20,
-    bottom: 24,
   },
   triggerText: {
     color: colors.heading,

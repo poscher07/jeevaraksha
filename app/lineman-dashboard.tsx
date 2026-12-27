@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
@@ -25,6 +26,8 @@ import {
 
 export default function LineManDashboard() {
   const router = useRouter()
+  const { width: windowWidth } = useWindowDimensions()
+  const compactHeader = windowWidth < 520
   const {
     name,
     localCode,
@@ -201,13 +204,23 @@ export default function LineManDashboard() {
     <ScrollView contentContainerStyle={styles.content}>
       <AnimatedEntrance>
       <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <View style={styles.headerIdentity}>
+        <View style={[styles.headerRow, compactHeader && styles.compactHeaderRow]}>
+          <View
+            style={[
+              styles.headerIdentity,
+              compactHeader && styles.compactHeaderIdentity,
+            ]}
+          >
             <Text style={styles.title}>Jeeva Raksha</Text>
             <Text style={styles.subheader}>Lineman - {linemanName || 'Line Man'}</Text>
             <Text style={styles.code}>Local Code: {localCode}</Text>
           </View>
-          <View style={styles.headerActions}>
+          <View
+            style={[
+              styles.headerActions,
+              compactHeader && styles.compactHeaderActions,
+            ]}
+          >
             <LinemanSOSCard
               linemanName={linemanName}
               feederId={feederId || 'Feeder 1'}
@@ -527,7 +540,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  compactHeaderRow: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  compactHeaderIdentity: { flex: 0, width: '100%' },
+  compactHeaderActions: { alignSelf: 'flex-end' },
   headerIdentity: { flex: 1, flexShrink: 1 },
   title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
   subheader: { fontSize: 16, color: colors.text, marginTop: 4 },

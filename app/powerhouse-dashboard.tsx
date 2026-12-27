@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -18,6 +19,8 @@ import { selectActiveLocks, useGridStore } from '../store/useGridStore'
 
 export default function PowerHouseDashboard() {
   const router = useRouter()
+  const { width: windowWidth } = useWindowDimensions()
+  const compactHeader = windowWidth < 520
   const {
     name,
     localCode,
@@ -97,13 +100,23 @@ export default function PowerHouseDashboard() {
     <ScrollView contentContainerStyle={styles.content}>
       <AnimatedEntrance>
       <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <View style={styles.headerIdentity}>
+        <View style={[styles.headerRow, compactHeader && styles.compactHeaderRow]}>
+          <View
+            style={[
+              styles.headerIdentity,
+              compactHeader && styles.compactHeaderIdentity,
+            ]}
+          >
             <Text style={styles.title}>Jeeva Raksha</Text>
             <Text style={styles.subheader}>Power House Holder - {name}</Text>
             <Text style={styles.code}>Local Code: {localCode}</Text>
           </View>
-          <View style={styles.headerActions}>
+          <View
+            style={[
+              styles.headerActions,
+              compactHeader && styles.compactHeaderActions,
+            ]}
+          >
             <PowerHouseAlerts />
             <AnimatedPressable
               style={styles.recordsButton}
@@ -338,8 +351,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  compactHeaderRow: { flexDirection: 'column', alignItems: 'stretch', gap: 8 },
   headerIdentity: { flex: 1, flexShrink: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  compactHeaderIdentity: { flex: 0, width: '100%' },
+  compactHeaderActions: { alignSelf: 'flex-end' },
   title: { fontSize: 28, color: colors.heading, fontWeight: 'bold' },
   subheader: { fontSize: 16, color: colors.text, marginTop: 4 },
   code: { color: colors.muted, fontSize: 14, marginTop: 2 },
