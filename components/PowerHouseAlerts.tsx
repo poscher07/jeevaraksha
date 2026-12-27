@@ -31,6 +31,10 @@ export default function PowerHouseAlerts() {
   const [alertsVisible, setAlertsVisible] = useState(false)
   const [popupAlert, setPopupAlert] = useState<SOSAlert | null>(null)
   const [soundingAlertId, setSoundingAlertId] = useState<string | null>(null)
+  const [callNotice, setCallNotice] = useState<{
+    alertId: string
+    message: string
+  } | null>(null)
   const knownIds = useRef(new Set<string>())
   const player = useAudioPlaylist({ sources: [alarmTone], loop: 'all' })
   const browserToneStop = useRef<(() => void) | null>(null)
@@ -112,6 +116,29 @@ export default function PowerHouseAlerts() {
     }
   }
 
+  const callEmergencyNumber = async (
+    alert: SOSAlert,
+    number: '108' | '112'
+  ) => {
+    if (Platform.OS === 'web') {
+      setCallNotice({
+        alertId: alert.id,
+        message: `Demo: Call ${number} selected. No call was placed from this device.`,
+      })
+      return
+    }
+    try {
+      await Linking.openURL(`tel:${number}`)
+      setCallNotice(null)
+    } catch (error) {
+      console.error(`Unable to open the ${number} emergency dialer:`, error)
+      setCallNotice({
+        alertId: alert.id,
+        message: `Unable to open the phone dialer for ${number}.`,
+      })
+    }
+  }
+
   const renderAlert = (alert: SOSAlert, isPopup = false) => (
     <View
       key={alert.id}
@@ -130,6 +157,29 @@ export default function PowerHouseAlerts() {
           ? `${alert.latitude.toFixed(6)}, ${alert.longitude.toFixed(6)}`
           : 'Unavailable'}
       </Text>
+      <View style={styles.callButtons}>
+        <AnimatedPressable
+          accessibilityRole="button"
+          style={styles.callButton}
+          onPress={() => void callEmergencyNumber(alert, '108')}
+          hoverColor={colors.crimson}
+        >
+          <Text style={styles.callButtonText}>Call 108 (Ambulance)</Text>
+        </AnimatedPressable>
+        <AnimatedPressable
+          accessibilityRole="button"
+          style={styles.callButton}
+          onPress={() => void callEmergencyNumber(alert, '112')}
+          hoverColor={colors.crimson}
+        >
+          <Text style={styles.callButtonText}>Call 112 (Emergency)</Text>
+        </AnimatedPressable>
+      </View>
+      {callNotice?.alertId === alert.id && (
+        <Text accessibilityRole="alert" style={styles.callNotice}>
+          {callNotice.message}
+        </Text>
+      )}
       <Text style={[styles.status, alert.status === 'ACTIVE' && styles.activeStatus]}>
         {alert.status === 'ACTIVE' ? 'ACTIVE — RESCUE NOT ACKNOWLEDGED' : 'ACKNOWLEDGED'}
       </Text>
@@ -277,6 +327,23 @@ const styles = StyleSheet.create({
   mapText: { color: '#1D4ED8', fontSize: 15, fontWeight: '800' },
   ackButton: { backgroundColor: '#047857', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 10 },
   ackText: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  callButtons: { gap: 8, marginTop: 14 },
+  callButton: {
+    backgroundColor: '#B91C1C',
+    padding: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  callButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
+  callNotice: {
+    color: '#7F1D1D',
+    backgroundColor: '#FEE2E2',
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+  },
   popupScreen: { flex: 1, backgroundColor: '#7F1D1D', paddingTop: 48 },
   popupHeader: {
     paddingHorizontal: 20,

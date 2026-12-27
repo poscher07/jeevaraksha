@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -52,8 +51,6 @@ export default function LinemanSOSCard({
   const [alertTrigger, setAlertTrigger] = useState<SOSTriggerType | null>(null)
   const [sosSent, setSosSent] = useState(false)
   const [sosError, setSosError] = useState<string | null>(null)
-  const [manualPromptVisible, setManualPromptVisible] = useState(false)
-  const [callNotice, setCallNotice] = useState<string | null>(null)
   const [remainingSeconds, setRemainingSeconds] = useState(CONFIRM_WINDOW_MS / 1000)
   const [holdProgress, setHoldProgress] = useState(0)
   const holdStartedAt = useRef<number | null>(null)
@@ -119,7 +116,6 @@ export default function LinemanSOSCard({
     setAlertTrigger(null)
     setSosSent(false)
     setSosError(null)
-    setCallNotice(null)
     setRemainingSeconds(CONFIRM_WINDOW_MS / 1000)
     firedRef.current = false
   }, [player])
@@ -176,7 +172,6 @@ export default function LinemanSOSCard({
     setAlertTrigger(triggerType)
     setSosSent(false)
     setSosError(null)
-    setCallNotice(null)
     setRemainingSeconds(CONFIRM_WINDOW_MS / 1000)
     firedRef.current = false
     if (Platform.OS !== 'web') Vibration.vibrate([0, 800, 250, 800], true)
@@ -200,14 +195,8 @@ export default function LinemanSOSCard({
   }, [fireSos, startAlarmTone, stopAlarm])
 
   const startManualSos = useCallback(() => {
-    if (firedRef.current) return
-    setAlertTrigger('MANUAL_SOS')
-    setSosSent(false)
-    setSosError(null)
-    setCallNotice(null)
-    setManualPromptVisible(true)
-    void fireSos('MANUAL_SOS')
-  }, [fireSos])
+    startAlarm('MANUAL_SOS', true)
+  }, [startAlarm])
 
   useEffect(() => {
     if (!timerEnabled || timerDeadline === null) return
@@ -308,20 +297,6 @@ export default function LinemanSOSCard({
       Date.now() - alertStartedRef.current >= CONFIRM_WINDOW_MS
     ) return
     stopAlarm()
-  }
-
-  const callHelpline = async (number: '108' | '112') => {
-    if (Platform.OS === 'web') {
-      setCallNotice(
-        `Demo: Call ${number} selected. The SOS location has been shared with the Power House.`
-      )
-      return
-    }
-    try {
-      await Linking.openURL(`tel:${number}`)
-    } catch (error) {
-      console.error(`Unable to open the ${number} dialer:`, error)
-    }
   }
 
   return (
@@ -470,6 +445,7 @@ export default function LinemanSOSCard({
         animationType="fade"
         onRequestClose={() => {
           if (
+            alertTrigger !== 'MANUAL_SOS' &&
             alertStartedRef.current !== null &&
             Date.now() - alertStartedRef.current < CONFIRM_WINDOW_MS
           ) handleSafe()
@@ -477,120 +453,52 @@ export default function LinemanSOSCard({
       >
         <View style={styles.alertScreen}>
           <Text style={styles.alertTitle}>
-            {sosSent ? 'SOS SENT TO POWER HOUSE' : 'SAFETY CHECK REQUIRED'}
-          </Text>
-          <Text style={styles.alertDescription}>
             {sosSent
-          ? 'The Power House has been notified. Open the dialer to call 108 if emergency assistance is needed.'
-              : `Possible ${alertTrigger === 'FALL_IMPACT' ? 'fall or impact' : 'work timer expiry'} detected.`}
+              ? 'SOS SENT TO POWER HOUSE'
+              : alertTrigger === 'MANUAL_SOS'
+                ? 'SENDING EMERGENCY SOS'
+                : 'SAFETY CHECK REQUIRED'}
           </Text>
-          {!sosSent && (
+          {sosSent ? (
+            <View style={styles.sentBanner} accessibilityRole="alert">
+              <Text style={styles.sentBannerText}>
+                Emergency Alert &amp; Live GPS Sent to Power House Holder
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.alertDescription}>
+              {alertTrigger === 'MANUAL_SOS'
+                ? 'Sending SOS and live GPS coordinates to the Power House.'
+                : `Possible ${alertTrigger === 'FALL_IMPACT' ? 'fall or impact' : 'work timer expiry'} detected.`}
+            </Text>
+          )}
+          {!sosSent && alertTrigger !== 'MANUAL_SOS' && (
             <Text style={styles.countdown}>
               {remainingSeconds > 0
                 ? `SOS escalation in ${remainingSeconds}s`
                 : 'Sending SOS...'}
             </Text>
           )}
-          {sosSent && (
-            <View style={styles.callActions}>
-              <AnimatedPressable
-                style={styles.callButton}
-                onPress={() => void callHelpline('108')}
-              >
-                <Text style={styles.callText}>Call 108</Text>
-              </AnimatedPressable>
-            </View>
-          )}
-          {!!sosError && <Text style={styles.callNotice}>{sosError}</Text>}
-          {!!callNotice && <Text style={styles.callNotice}>{callNotice}</Text>}
+          {!!sosError && <Text style={styles.errorNotice}>{sosError}</Text>}
           {!!sosError && alertTrigger && (
             <AnimatedPressable
-              style={styles.callButton}
+              style={styles.retryButton}
               onPress={() => {
                 firedRef.current = false
                 setSosError(null)
                 void fireSos(alertTrigger)
               }}
             >
-              <Text style={styles.callText}>Retry SOS</Text>
+              <Text style={styles.retryText}>Retry SOS</Text>
             </AnimatedPressable>
           )}
-          {!sosSent && remainingSeconds > 0 && (
-            <AnimatedPressable style={styles.safeButton} onPress={handleSafe}>
-              <Text style={styles.safeText}>STOP ALERT (I&apos;m SAFE)</Text>
-            </AnimatedPressable>
-          )}
-          <Text style={styles.alertFootnote}>
-            Tap Call 108 to open the phone dialer and confirm the call.
-          </Text>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={manualPromptVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (sosSent || sosError) {
-            setManualPromptVisible(false)
-            setCallNotice(null)
-            firedRef.current = false
-          }
-        }}
-      >
-        <View style={styles.backdrop}>
-          <View style={styles.manualModal}>
-            <Text style={styles.modalTitle}>Emergency SOS</Text>
-            <Text style={styles.alertDescription}>
-              {sosSent
-                ? 'Live location has been shared with the Power House. Choose an emergency number to open the dialer.'
-                : sosError || 'Sending SOS and live location to the Power House...'}
-            </Text>
-            {sosSent && (
-              <View style={styles.manualCallButtons}>
-                <AnimatedPressable
-                  style={styles.callButton}
-                  onPress={() => void callHelpline('108')}
-                >
-                  <Text style={styles.callText}>Call 108 (Ambulance)</Text>
-                </AnimatedPressable>
-                <AnimatedPressable
-                  style={styles.callButton}
-                  onPress={() => void callHelpline('112')}
-                >
-                  <Text style={styles.callText}>Call 112 (National Emergency)</Text>
-                </AnimatedPressable>
-              </View>
-            )}
-            {sosError && (
-              <AnimatedPressable
-                style={styles.callButton}
-                onPress={() => {
-                  firedRef.current = false
-                  setSosError(null)
-                  void fireSos('MANUAL_SOS')
-                }}
-              >
-                <Text style={styles.callText}>Retry SOS</Text>
+          {!sosSent &&
+            alertTrigger !== 'MANUAL_SOS' &&
+            remainingSeconds > 0 && (
+              <AnimatedPressable style={styles.safeButton} onPress={handleSafe}>
+                <Text style={styles.safeText}>STOP ALERT (I&apos;m SAFE)</Text>
               </AnimatedPressable>
             )}
-            {!!callNotice && <Text style={styles.callNotice}>{callNotice}</Text>}
-            {(sosSent || sosError) && (
-              <AnimatedPressable
-                style={styles.safeButton}
-                onPress={() => {
-                  setManualPromptVisible(false)
-                  setCallNotice(null)
-                  firedRef.current = false
-                }}
-              >
-                <Text style={styles.safeText}>Close</Text>
-              </AnimatedPressable>
-            )}
-            <Text style={styles.alertFootnote}>
-              Emergency calls open your phone dialer and require confirmation.
-            </Text>
-          </View>
         </View>
       </Modal>
     </>
@@ -655,14 +563,25 @@ const styles = StyleSheet.create({
   alertScreen: { flex: 1, backgroundColor: '#7F1D1D', alignItems: 'center', justifyContent: 'center', padding: 24 },
   alertTitle: { color: '#FFFFFF', fontSize: 28, fontWeight: '900', textAlign: 'center' },
   alertDescription: { color: '#FEE2E2', fontSize: 18, textAlign: 'center', marginTop: 16 },
+  sentBanner: {
+    width: '100%',
+    marginTop: 18,
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  sentBannerText: {
+    color: '#7F1D1D',
+    fontSize: 17,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
   countdown: { color: '#FCA5A5', fontSize: 24, fontWeight: '800', marginTop: 22, textAlign: 'center' },
-  callActions: { flexDirection: 'row', gap: 12, marginTop: 28 },
-  callButton: { paddingVertical: 14, paddingHorizontal: 22, backgroundColor: '#FDE68A', borderRadius: 14 },
-  callText: { color: '#111827', fontSize: 17, fontWeight: '900' },
-  callNotice: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 14 },
+  errorNotice: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 14 },
+  retryButton: { marginTop: 18, paddingVertical: 14, paddingHorizontal: 22, backgroundColor: '#FDE68A', borderRadius: 14 },
+  retryText: { color: '#111827', fontSize: 17, fontWeight: '900' },
   safeButton: { width: '100%', marginTop: 30, paddingVertical: 22, borderRadius: 18, alignItems: 'center', backgroundColor: '#FFFFFF' },
   safeText: { color: '#991B1B', fontSize: 20, textAlign: 'center', fontWeight: '900' },
-  alertFootnote: { color: '#FEE2E2', textAlign: 'center', fontSize: 12, marginTop: 14 },
-  manualModal: { width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: '#7F1D1D', borderRadius: 20, padding: 22, alignItems: 'center' },
-  manualCallButtons: { width: '100%', gap: 10, marginTop: 20 },
 })
